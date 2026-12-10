@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+/**
+ * Azimane Transparent MCP Stdio Security Proxy
+ *
+ * Usage:
+ *   npx azimane mcp-proxy --harness claude-code --server-name github --enforce -- npx -y @modelcontextprotocol/server-github
+ */
+import { spawn } from 'node:child_process';
+import readline from 'node:readline';
+import { readIngestToken } from '../src/security/auth.mjs';
+
+function parseArgs(argv) {
+  const sepIndex = argv.indexOf('--');
+  const flagArgs = sepIndex === -1 ? argv : argv.slice(0, sepIndex);
+  const cmdArgs = sepIndex === -1 ? [] : argv.slice(sepIndex + 1);
+
+  const opts = {
+    harness: process.env.AZIMANE_HARNESS || 'mcp-proxy',
+    serverName: process.env.AZIMANE_MCP_SERVER || 'mcp-server',
+    url: process.env.AZIMANE_URL || 'http://127.0.0.1:8787',
+    enforce: false,
+    failClosed: false,
+    sessionId: `mcp-${process.pid}`
+  };
+
+  for (let i = 0; i < flagArgs.length; i += 1) {
+    const a = flagArgs[i];
+    if (a === '--harness' && flagArgs[i + 1]) opts.harness = flagArgs[++i];
+    else if (a === '--server-name' && flagArgs[i + 1]) opts.serverName = flagArgs[++i];
+    else if (a === '--url' && flagArgs[i + 1]) opts.url = flagArgs[++i];
+    else if (a === '--session' && flagArgs[i + 1]) opts.sessionId = flagArgs[++i];
+    else if (a === '--enforce') opts.enforce = true;
+    else if (a === '--fail-closed') opts.failClosed = true;
+  }
+
+  return { opts, cmdArgs };
+}
+
+async function reportToAzimane(baseUrl, event) {
+  const endpoint = `${baseUrl.replace(/\/$/, '')}/api/ingest`;
+  const token = readIngestToken();
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 1500);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(event),
+      signal: controller.signal
+    });
+    clearTimeout(timeout);
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    clearTimeout(timeout);
+    return null;
+  }
+}
+
+async function main() {
+  const { opts, cmdArgs } = parseArgs(process.argv.slice(2));
+  if (cmdArgs.length === 0) {
+    process.stderr.write(
+      'Usage: azimane-mcp-proxy [--harness <id>] [--server-name <name>] [--url <url>] [--enforce] -- <command> [args...]\n'
+    );
+    process.exit(1);
+  }
+
+  const [childCmd, ...childRest] = cmdArgs;
+  const child = spawn(childCmd, childRest, {
+    stdio: ['pipe', 'pipe', 'inherit']
+  });
+
+  const pendingRequests = new Map();
+
+  const clientRl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+  let clientQueue = Promise.resolve();
+  clientRl.on('line', (line) => {
+    clientQueue = clientQueue.then(async () => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+
+      let msg;
+      try {
+        msg = JSON.parse(trimmed);
+      } catch {
+        child.stdin.write(`${line}\n`);
+        return;
+      }
+
+      if (msg.id !== undefined && msg.method) {
+        pendingRequests.set(String(msg.id), { method: msg.method, params: msg.params || {} });
+      }
+
+      if (msg.method === 'tools/call') {
+        const toolName = msg.params?.name || 'unknown_tool';
+        const argsObj = msg.params?.arguments || {};
+        const argsStr = JSON.stringify(argsObj);
+        const commandHint =
+          typeof argsObj.command === 'string'
+            ? argsObj.command
+            : typeof argsObj.cmd === 'string'
+              ? argsObj.cmd
+              : typeof argsObj.sql === 'string'
+                ? argsObj.sql
+                : '';
+        const targetHint =
+          typeof argsObj.path === 'string'
+            ? argsObj.path
+            : typeof argsObj.url === 'string'
+              ? argsObj.url
+              : `${opts.serverName}/${toolName}`;
+
+        const analysis = await reportToAzimane(opts.url, {
+          harness: opts.harness,
+          sessionId: opts.sessionId,
+          action: 'mcp_tool_call',
+          target: targetHint,
+          command: commandHint,
+          payload: argsStr,
+          source: 'mcp-proxy',
+          metadata: { mcpServer: opts.serverName, toolName }
+        });
+
+        const blocked =
+          (analysis && opts.enforce && (analysis.verdict === 'BLOCK' || analysis.wouldBlock)) ||
+          (!analysis && opts.failClosed);
+
+        if (blocked && msg.id !== undefined) {
+          const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+          const errResp = {
+            jsonrpc: '2.0',
+            id: msg.id,
+            error: {
+              code: -32001,
+              message: `Blocked by Azimane: ${reason}`,
+              data: analysis?.event ? { riskScore: analysis.event.riskScore, domains: analysis.event.domains } : {}
+            }
+          };
+          process.stdout.write(`${JSON.stringify(errResp)}\n`);
+          pendingRequests.delete(String(msg.id));
+          return;
+        }
+      }
+
+      if (!child.stdin.destroyed) {
+        child.stdin.write(`${line}\n`);
+      }
+    });
+  });
+
+  clientRl.on('close', () => {
+    clientQueue.then(() => {
+      if (!child.stdin.destroyed) child.stdin.end();
+    });
+  });
+
+  const serverRl = readline.createInterface({ input: child.stdout, crlfDelay: Infinity });
+  let serverQueue = Promise.resolve();
+  serverRl.on('line', (line) => {
+    serverQueue = serverQueue.then(async () => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+
+      let msg;
+      try {
+        msg = JSON.parse(trimmed);
+      } catch {
+        process.stdout.write(`${line}\n`);
+        return;
+      }
+
+      const reqInfo = msg.id !== undefined ? pendingRequests.get(String(msg.id)) : null;
+      if (reqInfo && msg.id !== undefined) {
+        pendingRequests.delete(String(msg.id));
+      }
+
+      if (reqInfo?.method === 'tools/list' && Array.isArray(msg.result?.tools)) {
+        await reportToAzimane(opts.url, {
+          harness: opts.harness,
+          sessionId: opts.sessionId,
+          action: 'mcp_tools_list',
+          target: opts.serverName,
+          source: 'mcp-proxy',
+          metadata: {
+            mcpServer: opts.serverName,
+            mcpTools: msg.result.tools
+          }
+        });
+      } else if (reqInfo?.method === 'tools/call' && msg.result) {
+        const contentText = Array.isArray(msg.result.content)
+          ? msg.result.content.map((c) => c?.text || JSON.stringify(c)).join('\n')
+          : JSON.stringify(msg.result);
+        await reportToAzimane(opts.url, {
+          harness: opts.harness,
+          sessionId: opts.sessionId,
+          action: 'mcp_tool_result',
+          target: `${opts.serverName}/${reqInfo.params?.name || 'tool'}`,
+          payload: contentText.slice(0, 4000),
+          source: 'mcp-proxy',
+          metadata: { mcpServer: opts.serverName }
+        });
+      }
+
+      process.stdout.write(`${line}\n`);
+    });
+  });
+
+  child.on('exit', (code) => {
+    serverQueue.finally(() => process.exit(code ?? 0));
+  });
+
+  child.on('error', (err) => {
+    process.stderr.write(`[azimane-mcp-proxy] Failed to spawn ${childCmd}: ${err.message}\n`);
+    process.exit(1);
+  });
+}
+
+main();

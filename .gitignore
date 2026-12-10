@@ -1,0 +1,12 @@
+node_modules/
+data/
+.azimane/
+sandbox-probe/
+*.log
+.DS_Store
+Thumbs.db
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/

@@ -1,0 +1,52 @@
+{
+  "name": "azimane",
+  "version": "0.1.0",
+  "description": "Local-first runtime security sentinel and Azimuthal Sightline telemetry workbench for AI coding agents and MCP servers",
+  "license": "Apache-2.0",
+  "homepage": "https://azimane.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/azimane-dev/azimane.git"
+  },
+  "bugs": {
+    "url": "https://github.com/azimane-dev/azimane/issues"
+  },
+  "keywords": [
+    "ai-security",
+    "mcp",
+    "claude-code",
+    "cursor",
+    "gemini-cli",
+    "guardrails",
+    "agent-security",
+    "owasp"
+  ],
+  "type": "module",
+  "main": "server.mjs",
+  "bin": {
+    "azimane": "./bin/azimane.mjs",
+    "azimane-hook": "./bin/azimane-hook.mjs",
+    "azimane-google-hook": "./bin/azimane-google-hook.mjs",
+    "azimane-mcp-proxy": "./bin/azimane-mcp-proxy.mjs"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "public/",
+    "server.mjs",
+    "integrations/",
+    "sdk/",
+    "LICENSE",
+    "README.md",
+    "README.zh-TW.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "start": "node bin/azimane.mjs start",
+    "test": "node --test test/azimane.test.mjs",
+    "restore": "node bin/azimane.mjs restore"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

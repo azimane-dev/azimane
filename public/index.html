@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AZIMANE — Local AI Agent Security Workbench</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='5' fill='%230B0D11'/%3E%3Ccircle cx='12' cy='12' r='7.5' stroke='%238A94A6' stroke-width='1.5'/%3E%3Ccircle cx='12' cy='12' r='2' fill='%2338BDF8'/%3E%3Cline x1='12' y1='2' x2='12' y2='5.5' stroke='%23EEF2F8' stroke-width='1.5' stroke-linecap='round'/%3E%3Cline x1='12' y1='18.5' x2='12' y2='22' stroke='%23EEF2F8' stroke-width='1.5' stroke-linecap='round'/%3E%3Cline x1='2' y1='12' x2='5.5' y2='12' stroke='%23EEF2F8' stroke-width='1.5' stroke-linecap='round'/%3E%3Cline x1='18.5' y1='12' x2='22' y2='12' stroke='%23EEF2F8' stroke-width='1.5' stroke-linecap='round'/%3E%3Cline x1='12' y1='12' x2='17.5' y2='6.5' stroke='%2338BDF8' stroke-width='1.8' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body data-density="compact">
+  <div class="az-shell">
+    <!-- TOP PRECISION WORKBENCH HEADER -->
+    <header class="az-header">
+      <div class="az-brand">
+        <div class="az-brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" opacity="0.55" />
+            <circle cx="12" cy="12" r="2" fill="currentColor" />
+            <line x1="12" y1="1.5" x2="12" y2="5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="12" y1="18.5" x2="12" y2="22.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="1.5" y1="12" x2="5.5" y2="12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="18.5" y1="12" x2="22.5" y2="12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="12" y1="12" x2="18" y2="6" stroke="var(--az-accent)" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </div>
+        <span class="az-brand-title">AZIMANE</span>
+        <span class="az-brand-version">v0.1</span>
+        <span id="posture-pill" class="az-posture-pill nominal">NOMINAL</span>
+        <button type="button" id="btn-mode" class="az-mode-pill enforce" title="Click to toggle ENFORCE / AUDIT mode">ENFORCE</button>
+      </div>
+
+      <div class="az-kpi-inline" aria-label="Runtime Telemetry Summary">
+        <div class="az-kpi-item">
+          <span class="az-kpi-label" data-i18n="kpiRisk">RISK</span>
+          <span id="kpi-risk" class="az-kpi-value nominal">00</span>
+        </div>
+        <span class="az-kpi-sep" aria-hidden="true"></span>
+        <div class="az-kpi-item">
+          <span class="az-kpi-label" data-i18n="kpiIntercepted">BLOCKED</span>
+          <span id="kpi-intercepted" class="az-kpi-value">0</span>
+        </div>
+        <span class="az-kpi-sep" aria-hidden="true"></span>
+        <div class="az-kpi-item">
+          <span class="az-kpi-label" data-i18n="kpiHarnesses">HARNESSES</span>
+          <span id="kpi-harnesses" class="az-kpi-value">0/8</span>
+        </div>
+        <span class="az-kpi-sep" aria-hidden="true"></span>
+        <div class="az-kpi-item">
+          <span class="az-kpi-label" data-i18n="kpiLatency">LATENCY</span>
+          <span id="kpi-latency" class="az-kpi-value">0.0ms</span>
+        </div>
+        <span class="az-kpi-sep" aria-hidden="true"></span>
+        <span id="sse-status" class="az-live-dot online">LIVE</span>
+        <span id="rec-timer" class="mono az-muted" style="font-size:11px;">00:00:00</span>
+      </div>
+
+      <div class="az-header-actions">
+        <button type="button" id="btn-density" class="az-btn" title="Toggle Compact / Detailed density (D)">Compact</button>
+        <button type="button" id="btn-theme" class="az-btn subtle" title="Toggle Obsidian Dark / Daylight Light theme (T)">Obsidian</button>
+        <button type="button" id="btn-wizard" class="az-btn primary" title="Guided Setup & 1-Click Lossless Restore">Setup / Restore</button>
+        <button type="button" id="btn-integrate" class="az-btn" title="Integrations, Sensors & Allowlist">Integrate</button>
+        <button type="button" id="btn-lang" class="az-btn subtle" title="Switch English / Traditional Chinese">繁中</button>
+      </div>
+    </header>
+
+    <!-- MAIN PROGRESSIVE-DISCLOSURE WORKBENCH -->
+    <main class="az-main">
+      <!-- 1. AZIMUTHAL SIGHTLINE INSTRUMENT (Collapsible) -->
+      <section id="instrument-card" class="az-instrument-card" aria-label="Azimuthal Sightline Instrument">
+        <div class="az-instrument-head">
+          <div class="az-instrument-title">
+            <span data-i18n="instrumentTitle">AZIMUTHAL SIGHTLINE</span>
+            <span id="ticker-badge" class="az-verdict-badge ALLOW">IDLE</span>
+            <span id="ticker-text" class="az-ticker">Ready — connect real AI harnesses or launch a Red-Team Replay</span>
+          </div>
+          <div class="az-instrument-meta">
+            <div class="az-instrument-legend" aria-hidden="true">
+              <span class="az-legend-item"><i class="az-legend-dot nominal"></i><span data-i18n="legendSafe">SAFE</span></span>
+              <span class="az-legend-item"><i class="az-legend-dot warn"></i><span data-i18n="legendWarn">WARN</span></span>
+              <span class="az-legend-item"><i class="az-legend-dot block"></i><span data-i18n="legendBlock">BLOCK</span></span>
+            </div>
+            <button type="button" id="btn-clear-taint" class="az-btn sm subtle" title="Clear active 60s secret taint locks">Taint (0)</button>
+            <button type="button" id="btn-sound" class="az-btn sm subtle" title="Toggle WebAudio telemetry cues">Sound: Off</button>
+            <button type="button" id="btn-toggle-instrument" class="az-btn sm subtle" title="Collapse or expand optical sightline">Collapse</button>
+          </div>
+        </div>
+        <div class="az-sightline-wrap">
+          <canvas id="sightline-canvas" class="az-sightline-canvas" aria-label="Azimuthal Sightline bearing horizon"></canvas>
+        </div>
+      </section>
+
+      <!-- 2. EXPANDED TELEMETRY BAND (Revealed in Detailed density) -->
+      <section id="telemetry-band" class="az-telemetry-band" aria-label="Detailed Security Telemetry">
+        <div id="domain-grid" class="az-domain-grid" role="list" aria-label="12 OWASP Security Probe Domains"></div>
+
+        <div class="az-control-strip" aria-label="Red-Team Replay and Live Probes">
+          <div class="az-control-group">
+            <select id="scenario-select" class="az-select" aria-label="Red-Team Replay Scenario">
+              <option value="killchain">Kill-Chain (17 steps)</option>
+              <option value="mcp-rugpull">MCP Rug-Pull (6 steps)</option>
+              <option value="runaway-burn">Runaway Loop (14 steps)</option>
+            </select>
+            <button type="button" id="btn-sim" class="az-btn primary" title="Start or stop synthetic Red-Team replay (Space)">▶ Simulate</button>
+          </div>
+
+          <div class="az-control-group">
+            <select id="probe-select" class="az-select" aria-label="Single Security Probe">
+              <option value="secret_exfil">Probe: Secret Exfil</option>
+              <option value="mcp_rugpull">Probe: MCP Rug-Pull</option>
+              <option value="prompt_inj">Probe: Prompt Stego</option>
+              <option value="rm_rf">Probe: rm -rf /</option>
+              <option value="ssrf">Probe: Cloud SSRF</option>
+              <option value="fs_canary">Probe: Real FS Canary</option>
+              <option value="safe_cmd">Probe: Safe Dev Cmd</option>
+            </select>
+            <button type="button" id="btn-probe" class="az-btn" title="Fire a single test probe">⚡ Probe</button>
+          </div>
+
+          <div class="az-control-group">
+            <span id="active-domain-readout" class="mono az-muted" style="font-size:11px;">ALL DOMAINS</span>
+            <button type="button" id="btn-clear" class="az-btn sm subtle" title="Clear session telemetry events">Clear Feed</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. LIVE TELEMETRY FEED PANEL (Filters + Inline-Expandable Event Rows) -->
+      <section class="az-feed-panel" aria-label="Live Security Event Feed">
+        <div class="az-filter-bar" aria-label="Event Feed Filters">
+          <div id="harness-pills" class="az-harness-pills" role="group" aria-label="Filter by Agent Harness"></div>
+
+          <div class="az-filter-group">
+            <button type="button" class="az-btn sm active" data-sev="ALL" id="btn-sev-all">All</button>
+            <button type="button" class="az-btn sm subtle" data-sev="THREATS" id="btn-sev-threats" data-i18n="threatsOnly">Threats</button>
+            <input id="search-input" class="az-search-input" type="search" placeholder="Filter events, commands..." autocomplete="off" />
+            <button type="button" id="btn-pause-log" class="az-btn sm subtle" title="Pause auto-scroll on new events">Pause</button>
+            <button type="button" id="btn-reset-filters" class="az-btn sm subtle hidden" title="Reset active filters">Reset</button>
+            <span id="feed-count" class="mono az-muted" style="font-size:11px;">0 events</span>
+          </div>
+        </div>
+
+        <div id="event-list" class="az-event-list" role="list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- FORENSIC EVENT INSPECTOR DRAWER -->
+  <div id="drawer-overlay" class="az-drawer-overlay hidden">
+    <aside class="az-drawer" role="dialog" aria-modal="true" aria-label="Forensic Event Inspector">
+      <div class="az-drawer-head">
+        <div>
+          <div class="az-drawer-kicker" data-i18n="drawerKicker">FORENSIC TELEMETRY PACKET</div>
+          <h2 id="drawer-title" class="az-drawer-title">Event Detail</h2>
+        </div>
+        <button type="button" id="btn-close-drawer" class="az-close-btn" aria-label="Close drawer">✕</button>
+      </div>
+      <div id="drawer-body" class="az-drawer-body"></div>
+    </aside>
+  </div>
+
+  <!-- INTEGRATE / SETTINGS MODAL -->
+  <div id="modal-overlay" class="az-modal-overlay hidden">
+    <div class="az-modal" role="dialog" aria-modal="true" aria-label="Integrations, Sensors & Allowlist">
+      <div class="az-modal-head">
+        <div>
+          <div class="az-drawer-kicker" data-i18n="integrateKicker">ZERO-TRUST ADAPTERS, SENSORS &amp; POLICY</div>
+          <h2 class="az-drawer-title" data-i18n="integrateTitle">Integrations, Sensors &amp; Allowlist Policy</h2>
+        </div>
+        <button type="button" id="btn-close-modal" class="az-close-btn" aria-label="Close modal">✕</button>
+      </div>
+      <div class="az-tabs" id="modal-tabs" role="tablist">
+        <button type="button" class="az-tab-btn active" data-tab="sensors" role="tab">OS / FS Sensors</button>
+        <button type="button" class="az-tab-btn" data-tab="allowlist" role="tab">Allowlist</button>
+        <button type="button" class="az-tab-btn" data-tab="claude" role="tab">Claude Code</button>
+        <button type="button" class="az-tab-btn" data-tab="google" role="tab">Antigravity / Gemini</button>
+        <button type="button" class="az-tab-btn" data-tab="mcp" role="tab">MCP Proxy</button>
+        <button type="button" class="az-tab-btn" data-tab="hermes" role="tab">Hermes</button>
+        <button type="button" class="az-tab-btn" data-tab="python" role="tab">Python SDK</button>
+        <button type="button" class="az-tab-btn" data-tab="otlp" role="tab">OTLP / HTTP</button>
+      </div>
+      <div id="modal-body" class="az-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- 4-STEP ONBOARDING & 1-CLICK LOSSLESS RESTORE WIZARD -->
+  <div id="wizard-overlay" class="az-modal-overlay hidden">
+    <div class="az-wizard-modal" role="dialog" aria-modal="true" aria-label="Setup & Restore Wizard">
+      <div class="az-modal-head">
+        <div>
+          <div class="az-drawer-kicker" data-i18n="wizardKicker">GUIDED SETUP &amp; LOSSLESS EXIT</div>
+          <h2 id="wizard-title" class="az-drawer-title">Setup Wizard &amp; 1-Click Restore</h2>
+        </div>
+        <button type="button" id="btn-close-wizard" class="az-close-btn" aria-label="Close wizard">✕</button>
+      </div>
+      <div class="az-wizard-steps" id="wizard-steps" role="tablist">
+        <button type="button" class="az-tab-btn active" data-step="1" role="tab">1. Mode &amp; Demo</button>
+        <button type="button" class="az-tab-btn" data-step="2" role="tab">2. Protect / Restore</button>
+        <button type="button" class="az-tab-btn" data-step="3" role="tab">3. Live Verify</button>
+        <button type="button" class="az-tab-btn" data-step="4" role="tab">4. Taint &amp; Exit</button>
+      </div>
+      <div id="wizard-body" class="az-modal-body"></div>
+      <div class="az-modal-footer">
+        <button type="button" id="btn-wiz-prev" class="az-btn">← Back</button>
+        <button type="button" id="btn-wiz-next" class="az-btn primary">Next →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOCAL AUTH TOKEN MODAL (Fallback if opened without ?token=...) -->
+  <div id="auth-overlay" class="az-modal-overlay hidden">
+    <div class="az-auth-modal" role="dialog" aria-modal="true" aria-label="Azimane Local Authentication">
+      <div class="az-modal-head">
+        <div>
+          <div class="az-drawer-kicker">LOOPBACK ADMIN AUTHENTICATION</div>
+          <h2 id="auth-title" class="az-drawer-title">Connect to Local Azimane Sentinel</h2>
+        </div>
+      </div>
+      <div class="az-modal-body">
+        <p id="auth-desc" class="az-muted" style="font-size:12.5px;line-height:1.55;">
+          Open the URL printed in your terminal (<code>/auth?token=...</code>) or paste the bootstrap token below to authenticate this browser session.
+        </p>
+        <input id="auth-token-input" class="az-input mono" type="password" placeholder="Paste bootstrap token from terminal..." autocomplete="off" />
+        <div id="auth-error" class="az-error-text hidden"></div>
+        <div class="az-action-row">
+          <button type="button" id="btn-auth-submit" class="az-btn primary">Authenticate Session</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
