@@ -1,28 +1,31 @@
 /**
- * Cloudflare Pages Function: POST /api/waitlist
+ * Azimane Official Website — Cloudflare Worker + Static Assets (azimane.dev)
  *
- * Zero-dependency handler for Early Access / Team Demo requests.
- * Supports optional bindings configured in Cloudflare Pages Settings:
- *   - WAITLIST_WEBHOOK_URL (secret/env var): Discord, Slack, or webhook endpoint
- *   - WAITLIST_KV (KV namespace binding): stores leads under waitlist:<timestamp>:<id>
- *
- * If neither binding is configured yet, returns 501 so the frontend smoothly
- * falls back to the pre-filled mailto:hi@azimane.dev action.
+ * - Serves static assets from ./static via env.ASSETS
+ * - Handles POST /api/waitlist with optional WAITLIST_KV or WAITLIST_WEBHOOK_URL bindings
  */
+
+const SECURITY_HEADERS = {
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+  'Content-Security-Policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+};
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store'
+      'Cache-Control': 'no-store',
+      ...SECURITY_HEADERS
     }
   });
 }
 
-export async function onRequestPost(context) {
-  const { request, env } = context;
-
+async function handleWaitlist(request, env) {
   let body;
   try {
     body = await request.json();
@@ -75,3 +78,24 @@ export async function onRequestPost(context) {
 
   return jsonResponse({ ok: true });
 }
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (request.method === 'POST' && url.pathname === '/api/waitlist') {
+      return handleWaitlist(request, env);
+    }
+
+    const assetRes = await env.ASSETS.fetch(request);
+    const headers = new Headers(assetRes.headers);
+    for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+      if (!headers.has(k)) headers.set(k, v);
+    }
+    return new Response(assetRes.body, {
+      status: assetRes.status,
+      statusText: assetRes.statusText,
+      headers
+    });
+  }
+};

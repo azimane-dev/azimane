@@ -1,32 +1,35 @@
-# Deploying Azimane Official Website to Cloudflare Pages (`azimane.dev`)
+# Deploying Azimane Official Website to Cloudflare Workers (`azimane.dev`)
 
-This folder (`website/`) is a **zero-build static site + optional Cloudflare Pages Function** (`functions/api/waitlist.js`).
+This folder (`website/`) uses **Cloudflare Workers with Static Assets** (`wrangler.jsonc` + `worker.js` + `static/`).
 
-## 1. Connect GitHub Repo to Cloudflare Pages
+## 1. Local Preview
 
-1. Push the repository (including `website/`) to `github.com/azimane-dev/azimane`.
-2. Open **Cloudflare Dashboard → Workers & Pages → Create → Pages → Connect to Git**.
-3. Select `azimane-dev/azimane`.
-4. Configure build settings:
-   - **Project name**: `azimane-web`
-   - **Production branch**: `main`
-   - **Root directory (advanced)**: `website`
-   - **Build command**: *(leave empty)*
-   - **Build output directory**: `.` (because Root directory is already set to `website`, Pages automatically deploys `website/` and activates `website/functions/api/waitlist.js`)
-5. Click **Save and Deploy**.
+```bash
+python -m http.server 3000 --directory website/static
+```
 
-## 2. Bind Custom Domain (`azimane.dev`)
+Open `http://127.0.0.1:3000`.
 
-1. In your Pages project, open **Custom domains → Set up a custom domain**.
+## 2. Cloudflare Workers Git Integration
+
+1. In Cloudflare Dashboard → **Workers & Pages** → select your `azimane` Worker (connected to `azimane-dev/azimane`).
+2. Under **Settings → Build**:
+   - **Root directory**: `website`
+   - **Build command**: *(empty)*
+   - **Deploy command**: `npx wrangler deploy`
+3. Push to `main` — Wrangler automatically deploys `worker.js` + `static/`.
+
+## 3. Bind Custom Domain (`azimane.dev`)
+
+1. Open the `azimane` Worker → **Settings → Domains & Routes → + Add → Custom Domain**.
 2. Enter `azimane.dev` (and optionally `www.azimane.dev`).
-3. Because `azimane.dev` is already managed on Cloudflare DNS, Cloudflare automatically creates the `CNAME` and provisions TLS/SSL.
+3. Cloudflare automatically configures DNS & SSL.
 
-## 3. Enable Waitlist Collection (Optional — Zero Cost)
+## 4. Enable Waitlist Notifications (Optional)
 
-Without any extra setup, the waitlist form automatically provides a pre-filled `mailto:hi@azimane.dev` fallback.
-To collect leads seamlessly in one click without opening a mail app:
+Without extra configuration, `/api/waitlist` returns `501` and the frontend displays a pre-filled `mailto:hi@azimane.dev` button.
+To send signups directly to Discord or Slack:
 
-1. Create a private **Discord / Slack Webhook URL** (or bind a Cloudflare **KV Namespace** named `WAITLIST_KV`).
-2. Go to **Pages Project → Settings → Variables and Secrets** and add:
-   - `WAITLIST_WEBHOOK_URL` = your webhook URL (mark as **Secret**).
-3. Redeploy once — `/api/waitlist` immediately starts forwarding signups directly to your channel.
+1. Open Worker **Settings → Variables and Secrets → + Add** (type: **Secret**).
+2. Name: `WAITLIST_WEBHOOK_URL`, Value: your Discord/Slack Webhook URL.
+3. Save & redeploy.
