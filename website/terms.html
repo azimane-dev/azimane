@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Terms of Service — Azimane</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='5' fill='%230B0D11'/%3E%3Ccircle cx='12' cy='12' r='7.5' stroke='%238A94A6' stroke-width='1.5'/%3E%3Ccircle cx='12' cy='12' r='2' fill='%2338BDF8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="/" class="brand-link">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" opacity="0.55" />
+            <circle cx="12" cy="12" r="2" fill="currentColor" />
+            <line x1="12" y1="12" x2="18" y2="6" stroke="var(--az-accent)" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span class="brand-wordmark">AZIMANE</span>
+      </a>
+      <div class="header-actions">
+        <button type="button" id="btn-theme" class="btn subtle">Obsidian</button>
+        <a href="/" class="btn">← Back to Home</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="legal-main">
+    <div class="container">
+      <article class="legal-card">
+        <h1>Terms of Service</h1>
+        <div class="legal-meta">Effective Date: December 11, 2026 · Contact: hi@azimane.dev</div>
+
+        <h2>1. Scope &amp; Licensing</h2>
+        <p>
+          The <strong>Azimane Community</strong> open-source runtime core is licensed under the <strong>Apache License 2.0</strong>. Commercial add-ons, Pro/Team licenses, and hosted control-plane services (when released) are governed by these Terms of Service and any applicable order form.
+        </p>
+
+        <h2>2. Defense-in-Depth Disclaimer (No Guarantee of Absolute Security)</h2>
+        <p>
+          Azimane is a defense-in-depth runtime monitoring and guardrail tool designed to reduce the risk of destructive commands, credential leakage, prompt injection, and tool tampering. <strong>No security software can guarantee 100% prevention of all attacks, zero-day exploits, or false positives/negatives.</strong>
+        </p>
+        <p>
+          You remain solely responsible for maintaining backups, reviewing automated actions, and enforcing least-privilege OS/cloud permissions for your AI agents.
+        </p>
+
+        <h2>3. Local Configuration Edits &amp; Enforcement Behavior</h2>
+        <p>
+          When you invoke <code>azimane protect</code> or use the Setup Wizard, Azimane modifies local agent configuration files (such as <code>~/.claude/settings.json</code> or <code>~/.cursor/mcp.json</code>) after creating a <code>.azimane-backup</code> snapshot. In <code>ENFORCE</code> mode, Azimane intentionally blocks high-risk tool calls, which may interrupt agent workflows until allowlisted or switched to <code>AUDIT</code> mode. You may revert all configuration edits at any time using <code>npx azimane restore</code>.
+        </p>
+
+        <h2>4. Disclaimer of Warranties &amp; Limitation of Liability</h2>
+        <p>
+          To the maximum extent permitted by applicable law, Azimane is provided on an <strong>"AS IS"</strong> and <strong>"AS AVAILABLE"</strong> basis without warranties of any kind, whether express, implied, or statutory, including implied warranties of merchantability, fitness for a particular purpose, or non-infringement.
+        </p>
+        <p>
+          To the maximum extent permitted by law, in no event shall Azimane or its contributors be liable for any indirect, incidental, special, consequential, or punitive damages, or loss of data, profits, or revenue. Azimane's total aggregate liability for any claim arising out of or relating to paid commercial services shall not exceed the total fees actually paid by you to Azimane during the twelve (12) months preceding the claim.
+        </p>
+
+        <h2>5. Contact</h2>
+        <p>
+          Questions about these Terms may be sent to <a href="mailto:hi@azimane.dev" style="color: var(--az-accent);">hi@azimane.dev</a>. Vulnerability reports should be sent to <a href="mailto:security@azimane.dev" style="color: var(--az-accent);">security@azimane.dev</a>.
+        </p>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-copy">© 2026 Azimane (azimane.dev)</div>
+      <div class="footer-links">
+        <a href="/">Home</a>
+        <a href="/privacy.html">Privacy Policy</a>
+        <a href="/terms.html">Terms of Service</a>
+        <a href="/refund.html">Refund Policy</a>
+        <a href="mailto:hi@azimane.dev">hi@azimane.dev</a>
+      </div>
+    </div>
+  </footer>
+  <script src="/app.js"></script>
+</body>
+</html>
