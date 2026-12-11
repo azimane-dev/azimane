@@ -18,7 +18,7 @@ import { AuditLogger } from './src/security/audit-log.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const AZIMANE_VERSION = '0.1.0';
+export const AZIMANE_VERSION = '0.1.1';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -449,6 +449,33 @@ export function createAzimaneServer(options = {}) {
       },
       mcpProxy: {
         command: `npx azimane mcp-proxy --harness cursor-cline --server-name my-mcp --url ${baseUrl} --enforce -- <your-mcp-command>`
+      },
+      museCode: {
+        settingsPath: '~/.config/muse/settings.json',
+        config: {
+          schema_version: 1,
+          mcp_servers: {
+            filesystem: {
+              transport: 'stdio',
+              command: 'node',
+              args: [
+                proxyScript,
+                '--harness',
+                'muse-code',
+                '--server-name',
+                'filesystem',
+                '--url',
+                baseUrl,
+                '--enforce',
+                '--',
+                'npx',
+                '-y',
+                '@modelcontextprotocol/server-filesystem',
+                '.'
+              ]
+            }
+          }
+        }
       },
       pythonSdk: {
         importPath: pySdk,

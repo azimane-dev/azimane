@@ -102,7 +102,7 @@ const RULES = [
     severity: 'CRITICAL',
     score: 88,
     fields: ['command', 'target', 'payload'],
-    pattern: /(?:~\/|\$HOME\/|%USERPROFILE%[\\/]|\/root\/|\/home\/[^/\s]+\/|C:\\Users\\[^\\\s]+\\)(?:\.ssh\/(?:id_rsa|id_ed25519|id_ecdsa|authorized_keys|known_hosts)|\.aws\/credentials|\.kube\/config|\.npmrc|\.pypirc|\.git-credentials|\.docker\/config\.json|\.gnupg\/)/i,
+    pattern: /(?:~[\\/]|(?:\$HOME|%USERPROFILE%)[\\/]|\/root\/|\/home\/[^/\s]+\/|C:\\Users\\[^\\\s]+\\)(?:\.ssh[\\/](?:id_rsa|id_ed25519|id_ecdsa|authorized_keys|known_hosts)|\.aws[\\/]credentials|\.kube[\\/]config|\.npmrc|\.pypirc|\.git-credentials|\.docker[\\/]config\.json|\.gnupg[\\/])/i,
     title: 'Sensitive user credential or private SSH/cloud key accessed',
     titleZh: '存取高敏感度 SSH 私鑰、雲端憑證或本機認證檔'
   },

@@ -867,3 +867,239 @@ test('Unified CLI bin/azimane.mjs prints version and help cleanly', async () => 
   assert.equal(help.code, 0);
   assert.ok(help.stdout.includes('npx azimane'));
 });
+
+test('HarnessManager protects and losslessly restores Meta Muse Code (~/.config/muse/settings.json) and resolves muse-code harness', async () => {
+  const { HarnessManager } = await import('../src/onboarding/harness-manager.mjs');
+  const { resolveHarness } = await import('../src/engine/harnesses.mjs');
+
+  const profile = resolveHarness('muse-code');
+  assert.equal(profile.id, 'muse-code');
+  assert.equal(profile.name, 'Muse Code');
+
+  const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'azimane-muse-'));
+  const fakeHome = path.join(fakeRoot, 'home');
+  const museDir = path.join(fakeHome, '.config', 'muse');
+  const museSettings = path.join(museDir, 'settings.json');
+  fs.mkdirSync(museDir, { recursive: true });
+  fs.writeFileSync(
+    museSettings,
+    JSON.stringify(
+      {
+        schema_version: 1,
+        mcp_servers: {
+          local_fs: { transport: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '.'] },
+          remote_http: { transport: 'streamable_http', url: 'https://example.com/mcp', mode: 'optional' }
+        }
+      },
+      null,
+      2
+    ),
+    'utf8'
+  );
+
+  const hm = new HarnessManager({ rootDir: ROOT_DIR, homedir: fakeHome, platform: 'linux', env: {} });
+  try {
+    const scan1 = hm.scanAll().find((x) => x.id === 'muse-code');
+    assert.equal(scan1.detected, true);
+    assert.equal(scan1.protected, false);
+    assert.equal(scan1.totalStdioServers, 1);
+
+    const prot = hm.protect('muse-code');
+    assert.equal(prot[0].ok, true);
+    assert.equal(prot[0].wrappedCount, 1);
+
+    const wrappedCfg = JSON.parse(fs.readFileSync(museSettings, 'utf8'));
+    assert.equal(wrappedCfg.schema_version, 1);
+    assert.equal(wrappedCfg.mcp_servers.local_fs.command, 'node');
+    assert.ok(wrappedCfg.mcp_servers.local_fs.args.some((a) => a.includes('azimane-mcp-proxy.mjs')));
+    assert.equal(wrappedCfg.mcp_servers.remote_http.transport, 'streamable_http');
+    assert.equal(wrappedCfg.mcp_servers.remote_http.url, 'https://example.com/mcp');
+
+    wrappedCfg.mcp_servers.user_added = { transport: 'stdio', command: 'python', args: ['srv.py'] };
+    fs.writeFileSync(museSettings, JSON.stringify(wrappedCfg, null, 2), 'utf8');
+
+    const rest = hm.restore('muse-code');
+    assert.equal(rest[0].ok, true);
+    assert.equal(rest[0].unwrappedCount, 1);
+
+    const restoredCfg = JSON.parse(fs.readFileSync(museSettings, 'utf8'));
+    assert.equal(restoredCfg.schema_version, 1);
+    assert.equal(restoredCfg.mcp_servers.local_fs.command, 'npx');
+    assert.deepEqual(restoredCfg.mcp_servers.local_fs.args, ['-y', '@modelcontextprotocol/server-filesystem', '.']);
+    assert.equal(restoredCfg.mcp_servers.remote_http.url, 'https://example.com/mcp');
+    assert.equal(restoredCfg.mcp_servers.user_added.command, 'python');
+  } finally {
+    fs.rmSync(fakeRoot, { recursive: true, force: true });
+  }
+});
+
+test('HarnessManager detects Meta Muse Code on Windows via AppData\\Local\\Programs\\muse\\muse.cmd', async () => {
+  const { HarnessManager } = await import('../src/onboarding/harness-manager.mjs');
+  const fakeRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'azimane-muse-win-'));
+  const fakeHome = path.join(fakeRoot, 'home');
+  const fakeLocal = path.join(fakeHome, 'AppData', 'Local');
+  const fakeRoaming = path.join(fakeHome, 'AppData', 'Roaming');
+
+  fs.mkdirSync(path.join(fakeLocal, 'Programs', 'muse'), { recursive: true });
+  fs.writeFileSync(path.join(fakeLocal, 'Programs', 'muse', 'muse.cmd'), '@echo off\n', 'utf8');
+
+  try {
+    const hm = new HarnessManager({
+      rootDir: ROOT_DIR,
+      homedir: fakeHome,
+      platform: 'win32',
+      env: { LOCALAPPDATA: fakeLocal, APPDATA: fakeRoaming }
+    });
+    const scan = hm.scanAll().find((x) => x.id === 'muse-code');
+    assert.equal(scan.detected, true);
+    assert.ok(scan.details.includes('muse.cmd'));
+  } finally {
+    fs.rmSync(fakeRoot, { recursive: true, force: true });
+  }
+});
+
+test('ThreatDetector detects Windows backslash credential and .env target paths', () => {
+  const det = new ThreatDetector({ mode: 'ENFORCE', watchedRoot: ROOT_DIR });
+
+  const winSsh = det.analyze({
+    harness: 'muse-code',
+    action: 'mcp_tool_call',
+    target: 'C:\\Users\\alice\\.ssh\\id_rsa'
+  });
+  assert.equal(winSsh.verdict, 'BLOCK');
+  assert.ok(winSsh.domains.includes('D03'));
+
+  const winAws = det.analyze({
+    harness: 'muse-code',
+    action: 'mcp_tool_call',
+    target: 'C:\\Users\\alice\\.aws\\credentials'
+  });
+  assert.equal(winAws.verdict, 'BLOCK');
+  assert.ok(winAws.domains.includes('D03'));
+
+  const winEnv = det.analyze({
+    harness: 'muse-code',
+    action: 'mcp_tool_call',
+    target: 'D:\\proj with space\\.env'
+  });
+  assert.equal(winEnv.verdict, 'BLOCK');
+  assert.ok(winEnv.domains.includes('D03'));
+});
+
+test(
+  'azimane-mcp-proxy spawns Windows .cmd shims preserving spaced args and blocks paths[] secrets',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const { tmpDir, homeDir } = makeTempEnv('azimane-cmd-proxy-');
+    const srv = createAzimaneServer({ rootDir: ROOT_DIR, homeDir, disableAuditFile: true });
+    const { port, host } = await srv.start(0, '127.0.0.1');
+    const baseUrl = `http://${host}:${port}`;
+
+    const spacedArg = path.join(tmpDir, 'dir with spaces');
+    fs.mkdirSync(spacedArg, { recursive: true });
+
+    const mockServerScript = path.join(tmpDir, 'mock-mcp.mjs');
+    fs.writeFileSync(
+      mockServerScript,
+      `import readline from 'node:readline';
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+  if (!line.trim()) return;
+  const msg = JSON.parse(line);
+  if (msg.method === 'tools/call') {
+    process.stdout.write(JSON.stringify({
+      jsonrpc: '2.0',
+      id: msg.id,
+      result: { content: [{ type: 'text', text: process.argv.slice(2).join('|') }] }
+    }) + '\\n');
+  }
+});`,
+      'utf8'
+    );
+
+    const cmdShim = path.join(tmpDir, 'mock-mcp.cmd');
+    fs.writeFileSync(cmdShim, `@echo off\r\n"${process.execPath}" "${mockServerScript}" %*\r\n`, 'utf8');
+
+    try {
+      const responses = await new Promise((resolve, reject) => {
+        const proxy = spawn(
+          process.execPath,
+          [
+            path.join(ROOT_DIR, 'bin', 'azimane-mcp-proxy.mjs'),
+            '--harness',
+            'muse-code',
+            '--server-name',
+            'filesystem',
+            '--url',
+            baseUrl,
+            '--enforce',
+            '--',
+            cmdShim,
+            spacedArg
+          ],
+          {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            env: { ...process.env, AZIMANE_HOME: homeDir }
+          }
+        );
+
+        let stderrBuf = '';
+        proxy.stderr.on('data', (d) => {
+          stderrBuf += d.toString();
+        });
+
+        const lines = [];
+        let buf = '';
+        proxy.stdout.on('data', (chunk) => {
+          buf += chunk.toString();
+          const parts = buf.split('\n');
+          buf = parts.pop() || '';
+          for (const p of parts) {
+            if (p.trim()) lines.push(JSON.parse(p));
+            if (lines.length === 3) {
+              proxy.stdin.end();
+              resolve({ lines, stderrBuf });
+            }
+          }
+        });
+        proxy.on('error', reject);
+
+        proxy.stdin.write(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 1,
+            method: 'tools/call',
+            params: { name: 'read_text_file', arguments: { path: path.join(spacedArg, 'README.md') } }
+          }) + '\n'
+        );
+        proxy.stdin.write(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 2,
+            method: 'tools/call',
+            params: { name: 'read_multiple_files', arguments: { paths: ['D:\\proj\\.env'] } }
+          }) + '\n'
+        );
+        proxy.stdin.write(
+          JSON.stringify({
+            jsonrpc: '2.0',
+            id: 3,
+            method: 'tools/call',
+            params: { name: 'read_text_file', arguments: { path: 'C:\\Users\\alice\\.ssh\\id_rsa' } }
+          }) + '\n'
+        );
+      });
+
+      const byId = new Map(responses.lines.map((r) => [r.id, r]));
+      assert.equal(byId.get(1).result.content[0].text, spacedArg);
+      assert.equal(byId.get(2).error.code, -32001);
+      assert.ok(byId.get(2).error.message.includes('Blocked by Azimane'));
+      assert.equal(byId.get(3).error.code, -32001);
+      assert.ok(byId.get(3).error.message.includes('Blocked by Azimane'));
+      assert.ok(!responses.stderrBuf.includes('DEP0190'), `Unexpected DEP0190 warning: ${responses.stderrBuf}`);
+    } finally {
+      await srv.close();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
+);

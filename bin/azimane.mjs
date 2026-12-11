@@ -30,7 +30,7 @@ Usage:
 
 Commands:
   start                 Start local sentinel server & open dashboard (default)
-  status                Scan detected harnesses (Claude Code, Cursor, Gemini, etc.)
+  status                Scan detected harnesses (Claude Code, Cursor, Muse Code, Gemini, etc.)
   protect               Attach Azimane hooks/proxies to detected harnesses
   restore               Losslessly remove Azimane hooks/proxies and restore configs
   hook                  Run Claude Code PreToolUse hook (reads stdin)

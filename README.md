@@ -58,14 +58,17 @@ npx azimane --enable-watchers       # Opt-in to background FS canary & OS proces
 
 ---
 
-## Supported Integrations
+## Supported Integrations (Model-Agnostic)
+
+Azimane guards the tool & MCP execution layer, so it works regardless of your underlying LLM (Anthropic Claude, OpenAI GPT/Codex, Google Gemini, Meta Muse Spark/Wonder/Ember, DeepSeek, Ollama/vLLM):
 
 1. **Claude Code**: PreToolUse hook (`azimane-hook`) — blocks dangerous actions in `ENFORCE` mode with exit code `2`.
-2. **Google Antigravity & Gemini CLI**: `PreToolUse` / `BeforeTool` hook (`azimane-google-hook`) emitting strict `{"decision":"allow"|"deny"}` JSON.
-3. **Cursor / Claude Desktop / Windsurf / Stdio MCP**: Transparent JSON-RPC stdio proxy (`npx azimane mcp-proxy --enforce -- <cmd>`).
-4. **Python SDK (`sdk/python`)**: Zero-dependency `AzimaneClient`, `@guard_tool`, and `AzimaneLangChainHandler` for LangGraph, CrewAI, AutoGen, and Hermes (`pip install -e ./sdk/python`).
-5. **Hermes Agent (`integrations/hermes/azimane`)**: Cross-platform `pre_tool_call` / `post_tool_call` plugin.
-6. **OTLP & Universal HTTP**: `POST /v1/traces` and `POST /api/ingest` (authenticated with `~/.azimane/ingest.token`).
+2. **Meta Muse Code**: 1-click protect & lossless restore for `~/.config/muse/settings.json` (`mcp_servers` stdio proxy while preserving `schema_version: 1`).
+3. **Google Antigravity & Gemini CLI**: `PreToolUse` / `BeforeTool` hook (`azimane-google-hook`) emitting strict `{"decision":"allow"|"deny"}` JSON.
+4. **Cursor / Claude Desktop / Windsurf / Stdio MCP**: Transparent JSON-RPC stdio proxy (`npx azimane mcp-proxy --enforce -- <cmd>`).
+5. **Python SDK (`sdk/python`)**: Zero-dependency `AzimaneClient`, `@guard_tool`, and `AzimaneLangChainHandler` for LangGraph, CrewAI, AutoGen, and Hermes (`pip install -e ./sdk/python`).
+6. **Hermes Agent (`integrations/hermes/azimane`)**: Cross-platform `pre_tool_call` / `post_tool_call` plugin.
+7. **OTLP & Universal HTTP**: `POST /v1/traces` and `POST /api/ingest` (authenticated with `~/.azimane/ingest.token`).
 
 ---
 

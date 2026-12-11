@@ -78,6 +78,31 @@ export class HarnessManager {
           ? path.join(this.homedir, 'Library', 'Application Support', 'Claude', 'claude_desktop_config.json')
           : path.join(this.homedir, '.config', 'Claude', 'claude_desktop_config.json');
 
+    const museCandidates = [];
+    if (this.env.XDG_CONFIG_HOME && this.env.XDG_CONFIG_HOME.trim()) {
+      museCandidates.push(path.join(path.resolve(this.env.XDG_CONFIG_HOME.trim()), 'muse'));
+    }
+    if (this.platform === 'win32') {
+      museCandidates.push(path.join(appData, 'muse'));
+      museCandidates.push(path.join(localAppData, 'muse'));
+    }
+    museCandidates.push(path.join(this.homedir, '.config', 'muse'));
+    museCandidates.push(path.join(this.homedir, '.muse'));
+    const museConfigDirs = [...new Set(museCandidates)];
+
+    const museCliCandidates =
+      this.platform === 'win32'
+        ? [
+            path.join(localAppData, 'Programs', 'muse', 'muse.cmd'),
+            path.join(localAppData, 'Programs', 'muse', 'muse.exe')
+          ]
+        : [
+            path.join(this.homedir, '.local', 'bin', 'muse'),
+            '/usr/local/bin/muse'
+          ];
+
+    const museSettings = this.resolveMuseSettingsFile(museConfigDirs);
+
     return {
       hermesDirs: uniqueHermesDirs,
       geminiDir: path.join(this.homedir, '.gemini'),
@@ -88,6 +113,10 @@ export class HarnessManager {
       agyMcpFile: path.join(this.homedir, '.gemini', 'config', 'mcp_config.json'),
       claudeDir: path.join(this.homedir, '.claude'),
       claudeSettings: path.join(this.homedir, '.claude', 'settings.json'),
+      museConfigDirs,
+      museCliCandidates,
+      museConfigDir: path.dirname(museSettings),
+      museSettings,
       cursorDir: path.join(this.homedir, '.cursor'),
       cursorMcp: path.join(this.homedir, '.cursor', 'mcp.json'),
       claudeDesktopDir: path.dirname(claudeDesktopConfig),
@@ -99,6 +128,24 @@ export class HarnessManager {
       proxyScript: path.join(this.rootDir, 'bin', 'azimane-mcp-proxy.mjs'),
       hermesPluginSrc: path.join(this.rootDir, 'integrations', 'hermes', 'azimane')
     };
+  }
+
+  findMuseCli(candidates) {
+    for (const b of candidates) {
+      if (fs.existsSync(b)) return b;
+    }
+    return null;
+  }
+
+  resolveMuseSettingsFile(museConfigDirs) {
+    for (const dir of museConfigDirs) {
+      const cfg = path.join(dir, 'settings.json');
+      if (fs.existsSync(cfg)) return cfg;
+    }
+    for (const dir of museConfigDirs) {
+      if (fs.existsSync(dir)) return path.join(dir, 'settings.json');
+    }
+    return path.join(museConfigDirs[0], 'settings.json');
   }
 
   findHermesCli(hermesDirs) {
@@ -244,23 +291,28 @@ export class HarnessManager {
       detailsZh: claudeDetected ? `設定檔: ${p.claudeSettings}` : `未偵測到 ${p.claudeDir}`
     });
 
-    // 5-7. MCP JSON Configs (Cursor, Claude Desktop, Windsurf)
+    // 5-8. MCP JSON Configs (Cursor, Claude Desktop, Windsurf, Meta Muse Code)
+    const museCli = this.findMuseCli(p.museCliCandidates);
+    const existingMuseDirs = p.museConfigDirs.filter((d) => fs.existsSync(d));
+
     const mcpTargets = [
-      { id: 'cursor', name: 'Cursor IDE (MCP)', dir: p.cursorDir, file: p.cursorMcp },
-      { id: 'claude-desktop', name: 'Claude Desktop (MCP)', dir: p.claudeDesktopDir, file: p.claudeDesktopConfig },
-      { id: 'windsurf', name: 'Windsurf IDE (MCP)', dir: p.windsurfDir, file: p.windsurfMcp }
+      { id: 'cursor', name: 'Cursor IDE (MCP)', dir: p.cursorDir, file: p.cursorMcp, key: 'mcpServers', extraDetected: false },
+      { id: 'claude-desktop', name: 'Claude Desktop (MCP)', dir: p.claudeDesktopDir, file: p.claudeDesktopConfig, key: 'mcpServers', extraDetected: false },
+      { id: 'windsurf', name: 'Windsurf IDE (MCP)', dir: p.windsurfDir, file: p.windsurfMcp, key: 'mcpServers', extraDetected: false },
+      { id: 'muse-code', name: 'Meta Muse Code (MCP)', dir: p.museConfigDir, file: p.museSettings, key: 'mcp_servers', extraDetected: existingMuseDirs.length > 0 || Boolean(museCli) }
     ];
 
     for (const t of mcpTargets) {
-      const detected = fs.existsSync(t.dir) || fs.existsSync(t.file);
+      const detected = fs.existsSync(t.dir) || fs.existsSync(t.file) || Boolean(t.extraDetected);
       let totalStdio = 0;
       let wrapped = 0;
       if (fs.existsSync(t.file)) {
         try {
           const { data } = readJsonSafe(t.file);
-          const servers = data?.mcpServers && typeof data.mcpServers === 'object' ? Object.values(data.mcpServers) : [];
+          const mapObj = data?.[t.key];
+          const servers = mapObj && typeof mapObj === 'object' ? Object.values(mapObj) : [];
           for (const srv of servers) {
-            if (srv && typeof srv.command === 'string') {
+            if (srv && typeof srv.command === 'string' && (!srv.transport || srv.transport === 'stdio')) {
               totalStdio += 1;
               if (Array.isArray(srv.args) && srv.args.some((a) => String(a).includes('azimane-mcp-proxy.mjs'))) {
                 wrapped += 1;
@@ -271,6 +323,8 @@ export class HarnessManager {
           // ignore invalid json
         }
       }
+      const cliNoteEn = t.id === 'muse-code' && museCli ? ` (CLI: ${museCli})` : '';
+      const cliNoteZh = t.id === 'muse-code' && museCli ? ` (含 CLI: ${museCli})` : '';
       items.push({
         id: t.id,
         name: t.name,
@@ -284,12 +338,12 @@ export class HarnessManager {
         details: !detected
           ? `Not found: ${t.dir}`
           : totalStdio === 0
-            ? 'Detected directory, no stdio MCP servers configured yet'
-            : `${totalStdio} stdio MCP server(s) (${wrapped} protected)`,
+            ? `Detected${cliNoteEn}, no stdio MCP servers configured in ${t.file}`
+            : `${totalStdio} stdio MCP server(s) (${wrapped} protected) in ${t.file}`,
         detailsZh: !detected
           ? `未偵測到 ${t.dir}`
           : totalStdio === 0
-            ? '已偵測目錄，目前無 stdio MCP Server 設定'
+            ? `已偵測${cliNoteZh}，${t.file} 目前尚無 stdio MCP Server 設定`
             : `共 ${totalStdio} 個 stdio MCP Server（已保護 ${wrapped} 個）`
       });
     }
@@ -308,7 +362,7 @@ export class HarnessManager {
         else if (id === 'antigravity') results.push(this.protectAntigravity());
         else if (id === 'gemini-cli') results.push(this.protectGeminiCli());
         else if (id === 'claude-code') results.push(this.protectClaudeCode());
-        else if (['cursor', 'claude-desktop', 'windsurf'].includes(id)) results.push(this.protectMcpJson(id));
+        else if (['cursor', 'claude-desktop', 'windsurf', 'muse-code'].includes(id)) results.push(this.protectMcpJson(id));
         else results.push({ id, ok: false, message: `Unknown harness target: ${id}` });
       } catch (err) {
         results.push({ id, ok: false, message: err.message });
@@ -320,7 +374,7 @@ export class HarnessManager {
   restore(target = 'all') {
     const targets =
       target === 'all'
-        ? ['hermes', 'antigravity', 'gemini-cli', 'claude-code', 'cursor', 'claude-desktop', 'windsurf']
+        ? ['hermes', 'antigravity', 'gemini-cli', 'claude-code', 'cursor', 'claude-desktop', 'windsurf', 'muse-code']
         : [target];
     const results = [];
 
@@ -330,7 +384,7 @@ export class HarnessManager {
         else if (id === 'antigravity') results.push(this.restoreAntigravity());
         else if (id === 'gemini-cli') results.push(this.restoreGeminiCli());
         else if (id === 'claude-code') results.push(this.restoreClaudeCode());
-        else if (['cursor', 'claude-desktop', 'windsurf'].includes(id)) results.push(this.restoreMcpJson(id));
+        else if (['cursor', 'claude-desktop', 'windsurf', 'muse-code'].includes(id)) results.push(this.restoreMcpJson(id));
         else results.push({ id, ok: false, message: `Unknown harness target: ${id}` });
       } catch (err) {
         results.push({ id, ok: false, message: err.message });
@@ -508,24 +562,26 @@ export class HarnessManager {
 
   resolveMcpTarget(id) {
     const p = this.getPaths();
-    if (id === 'cursor') return { file: p.cursorMcp, harnessTag: 'cursor-cline' };
-    if (id === 'claude-desktop') return { file: p.claudeDesktopConfig, harnessTag: 'claude-code' };
-    if (id === 'windsurf') return { file: p.windsurfMcp, harnessTag: 'cursor-cline' };
+    if (id === 'cursor') return { file: p.cursorMcp, harnessTag: 'cursor-cline', key: 'mcpServers' };
+    if (id === 'claude-desktop') return { file: p.claudeDesktopConfig, harnessTag: 'claude-code', key: 'mcpServers' };
+    if (id === 'windsurf') return { file: p.windsurfMcp, harnessTag: 'cursor-cline', key: 'mcpServers' };
+    if (id === 'muse-code') return { file: p.museSettings, harnessTag: 'muse-code', key: 'mcp_servers' };
     throw new Error(`Unsupported MCP target: ${id}`);
   }
 
-  wrapMcpServersInObject(data, harnessTag) {
-    if (!data?.mcpServers || typeof data.mcpServers !== 'object') return 0;
+  wrapMcpServersMap(serversMap, harnessTag) {
+    if (!serversMap || typeof serversMap !== 'object') return 0;
     const proxyFwd = this.getPaths().proxyScript.replace(/\\/g, '/');
     const nodeBin = this.resolveNodeBin();
     let wrappedCount = 0;
 
-    for (const [srvName, srv] of Object.entries(data.mcpServers)) {
+    for (const [srvName, srv] of Object.entries(serversMap)) {
       if (!srv || typeof srv.command !== 'string') continue;
+      if (srv.transport && srv.transport !== 'stdio') continue;
       const origArgs = Array.isArray(srv.args) ? srv.args : [];
       if (origArgs.some((a) => String(a).includes('azimane-mcp-proxy.mjs'))) continue;
 
-      data.mcpServers[srvName] = {
+      serversMap[srvName] = {
         ...srv,
         command: nodeBin,
         args: [
@@ -547,11 +603,11 @@ export class HarnessManager {
     return wrappedCount;
   }
 
-  unwrapMcpServersInObject(data) {
-    if (!data?.mcpServers || typeof data.mcpServers !== 'object') return 0;
+  unwrapMcpServersMap(serversMap) {
+    if (!serversMap || typeof serversMap !== 'object') return 0;
     let unwrappedCount = 0;
 
-    for (const [srvName, srv] of Object.entries(data.mcpServers)) {
+    for (const [srvName, srv] of Object.entries(serversMap)) {
       if (!srv || !Array.isArray(srv.args)) continue;
       const hasProxy = srv.args.some((a) => String(a).includes('azimane-mcp-proxy.mjs'));
       if (!hasProxy) continue;
@@ -563,11 +619,19 @@ export class HarnessManager {
         const restored = { ...srv, command: origCmd };
         if (origArgs.length > 0) restored.args = origArgs;
         else delete restored.args;
-        data.mcpServers[srvName] = restored;
+        serversMap[srvName] = restored;
         unwrappedCount += 1;
       }
     }
     return unwrappedCount;
+  }
+
+  wrapMcpServersInObject(data, harnessTag) {
+    return this.wrapMcpServersMap(data?.mcpServers, harnessTag);
+  }
+
+  unwrapMcpServersInObject(data) {
+    return this.unwrapMcpServersMap(data?.mcpServers);
   }
 
   protectAntigravity() {
@@ -731,18 +795,18 @@ export class HarnessManager {
   }
 
   protectMcpJson(id) {
-    const { file, harnessTag } = this.resolveMcpTarget(id);
+    const { file, harnessTag, key } = this.resolveMcpTarget(id);
     if (!fs.existsSync(file)) {
       return { id, ok: true, skipped: true, message: `${file} not found; skipped` };
     }
 
     ensureBackupOnce(file);
     const { data } = readJsonSafe(file);
-    if (!data.mcpServers || typeof data.mcpServers !== 'object') {
-      return { id, ok: true, skipped: true, message: `No mcpServers in ${file}; nothing to wrap` };
+    if (!data[key] || typeof data[key] !== 'object') {
+      return { id, ok: true, skipped: true, message: `No ${key} in ${file}; nothing to wrap` };
     }
 
-    const wrappedCount = this.wrapMcpServersInObject(data, harnessTag);
+    const wrappedCount = this.wrapMcpServersMap(data[key], harnessTag);
     if (wrappedCount > 0) {
       writeJsonPretty(file, data);
     }
@@ -761,17 +825,17 @@ export class HarnessManager {
   }
 
   restoreMcpJson(id) {
-    const { file } = this.resolveMcpTarget(id);
+    const { file, key } = this.resolveMcpTarget(id);
     if (!fs.existsSync(file)) {
       return { id, ok: true, action: 'restored', unwrappedCount: 0, message: `${file} not found; nothing to restore` };
     }
 
     const { data } = readJsonSafe(file);
-    if (!data.mcpServers || typeof data.mcpServers !== 'object') {
-      return { id, ok: true, action: 'restored', unwrappedCount: 0, message: `No mcpServers in ${file}; no changes made` };
+    if (!data[key] || typeof data[key] !== 'object') {
+      return { id, ok: true, action: 'restored', unwrappedCount: 0, message: `No ${key} in ${file}; no changes made` };
     }
 
-    const unwrappedCount = this.unwrapMcpServersInObject(data);
+    const unwrappedCount = this.unwrapMcpServersMap(data[key]);
     if (unwrappedCount > 0) {
       writeJsonPretty(file, data);
     }

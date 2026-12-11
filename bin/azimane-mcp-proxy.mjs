@@ -6,6 +6,8 @@
  *   npx azimane mcp-proxy --harness claude-code --server-name github --enforce -- npx -y @modelcontextprotocol/server-github
  */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import readline from 'node:readline';
 import { readIngestToken } from '../src/security/auth.mjs';
 
@@ -60,6 +62,73 @@ async function reportToAzimane(baseUrl, event) {
   }
 }
 
+function resolveWindowsCommand(cmd, env = process.env) {
+  if (/\.(?:exe|com)$/i.test(cmd)) {
+    return { command: cmd, viaCmd: false };
+  }
+  if (/\.(?:cmd|bat)$/i.test(cmd)) {
+    return { command: cmd, viaCmd: true };
+  }
+  if (cmd.includes('/') || cmd.includes('\\')) {
+    if (fs.existsSync(cmd)) {
+      return { command: cmd, viaCmd: /\.(?:cmd|bat)$/i.test(cmd) };
+    }
+    for (const ext of ['.exe', '.com']) {
+      if (fs.existsSync(cmd + ext)) return { command: cmd + ext, viaCmd: false };
+    }
+    for (const ext of ['.cmd', '.bat']) {
+      if (fs.existsSync(cmd + ext)) return { command: cmd + ext, viaCmd: true };
+    }
+    return { command: cmd, viaCmd: false };
+  }
+
+  const dirs = String(env.PATH || env.Path || '')
+    .split(';')
+    .map((d) => d.trim())
+    .filter(Boolean);
+  for (const dir of dirs) {
+    for (const ext of ['.exe', '.com']) {
+      const candidate = path.join(dir, cmd + ext);
+      if (fs.existsSync(candidate)) return { command: candidate, viaCmd: false };
+    }
+    for (const ext of ['.cmd', '.bat']) {
+      const candidate = path.join(dir, cmd + ext);
+      if (fs.existsSync(candidate)) return { command: candidate, viaCmd: true };
+    }
+  }
+  return { command: cmd, viaCmd: false };
+}
+
+function quoteCmdToken(token) {
+  const str = String(token);
+  if (str === '') return '""';
+  if (/[\s&()<>|^%!"]/.test(str)) {
+    return `"${str.replace(/"/g, '\\"')}"`;
+  }
+  return str;
+}
+
+function spawnMcpChild(childCmd, childRest) {
+  if (process.platform !== 'win32') {
+    return spawn(childCmd, childRest, {
+      stdio: ['pipe', 'pipe', 'inherit']
+    });
+  }
+
+  const resolved = resolveWindowsCommand(childCmd);
+  if (!resolved.viaCmd) {
+    return spawn(resolved.command, childRest, {
+      stdio: ['pipe', 'pipe', 'inherit']
+    });
+  }
+
+  const cmdline = `"${[resolved.command, ...childRest].map(quoteCmdToken).join(' ')}"`;
+  return spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', cmdline], {
+    stdio: ['pipe', 'pipe', 'inherit'],
+    windowsVerbatimArguments: true
+  });
+}
+
 async function main() {
   const { opts, cmdArgs } = parseArgs(process.argv.slice(2));
   if (cmdArgs.length === 0) {
@@ -70,9 +139,7 @@ async function main() {
   }
 
   const [childCmd, ...childRest] = cmdArgs;
-  const child = spawn(childCmd, childRest, {
-    stdio: ['pipe', 'pipe', 'inherit']
-  });
+  const child = spawnMcpChild(childCmd, childRest);
 
   const pendingRequests = new Map();
 
@@ -110,9 +177,11 @@ async function main() {
         const targetHint =
           typeof argsObj.path === 'string'
             ? argsObj.path
-            : typeof argsObj.url === 'string'
-              ? argsObj.url
-              : `${opts.serverName}/${toolName}`;
+            : Array.isArray(argsObj.paths) && argsObj.paths.length > 0
+              ? argsObj.paths.map(String).join(' ')
+              : typeof argsObj.url === 'string'
+                ? argsObj.url
+                : `${opts.serverName}/${toolName}`;
 
         const analysis = await reportToAzimane(opts.url, {
           harness: opts.harness,

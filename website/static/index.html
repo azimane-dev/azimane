@@ -4,9 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Azimane — Local-First Runtime Security Guardrails for AI Agents &amp; MCP</title>
-  <meta name="description" content="Intercept destructive commands, secret exfiltration, indirect prompt injection, and MCP tool rug-pulls before they execute. 100% local-first on 127.0.0.1 in under 1 ms." />
+  <meta name="description" content="Intercept destructive commands, secret exfiltration, indirect prompt injection, and MCP tool rug-pulls across Claude Code, Cursor, Meta Muse Code, Gemini CLI, and Hermes." />
   <meta property="og:title" content="Azimane — Local-First Runtime Security Sentinel for AI Coding Agents" />
-  <meta property="og:description" content="Protect Claude Code, Cursor, Gemini CLI, Antigravity, Hermes, and MCP servers with deterministic <1ms runtime guardrails and 1-click lossless restore." />
+  <meta property="og:description" content="Model-agnostic <1ms runtime guardrails for Claude Code, Cursor, Meta Muse Code, Gemini CLI, Antigravity, Hermes, and MCP servers with 1-click lossless restore." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://azimane.dev/" />
   <meta name="twitter:card" content="summary_large_image" />
@@ -33,6 +33,7 @@
       </a>
 
       <nav class="site-nav" aria-label="Primary Navigation">
+        <a href="#ecosystem" class="nav-link" data-i18n="navEcosystem">Ecosystem</a>
         <a href="#how" class="nav-link" data-i18n="navHow">How It Works</a>
         <a href="#domains" class="nav-link" data-i18n="navDomains">12 Domains</a>
         <a href="#security" class="nav-link" data-i18n="navSecurity">Security</a>
@@ -56,7 +57,7 @@
         <div>
           <div class="hero-kicker">
             <span class="status-pill"><span class="status-dot"></span><span data-i18n="heroBadge">APACHE 2.0 · LOCAL-FIRST · ZERO CLOUD TELEMETRY</span></span>
-            <span class="hero-tag" data-i18n="heroTag">v0.1.0 · Node.js 22+</span>
+            <span class="hero-tag" data-i18n="heroTag">v0.1.1 · Node.js 22+</span>
           </div>
           <h1 class="hero-title" data-i18n="heroTitle">Runtime Security Guardrails for AI Coding Agents &amp; MCP.</h1>
           <p class="hero-sub" data-i18n="heroSub">
@@ -108,20 +109,140 @@
       </div>
     </section>
 
-    <!-- SUPPORTED HARNESSES -->
-    <section class="harness-strip">
-      <div class="container harness-strip-inner">
-        <span class="harness-strip-label" data-i18n="harnessStripLabel">Native 1-Click Hooks &amp; Proxies For</span>
-        <div class="harness-chips">
-          <span class="harness-chip">Claude Code (PreToolUse)</span>
-          <span class="harness-chip">Cursor / Windsurf (MCP)</span>
-          <span class="harness-chip">Google Antigravity</span>
-          <span class="harness-chip">Gemini CLI (BeforeTool)</span>
-          <span class="harness-chip">Claude Desktop</span>
-          <span class="harness-chip">Hermes Agent</span>
-          <span class="harness-chip">LangGraph / CrewAI</span>
-          <span class="harness-chip">OTLP /v1/traces</span>
+    <!-- MODEL-AGNOSTIC & SUPPORTED HARNESS ECOSYSTEM -->
+    <section id="ecosystem" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="ecoKicker">MODEL-AGNOSTIC &amp; HARNESS ECOSYSTEM</div>
+          <h2 class="section-title" data-i18n="ecoTitle">Guards the execution layer—any model, any coding agent</h2>
+          <p class="section-desc" data-i18n="ecoDesc">
+            Azimane sits at the tool and MCP execution boundary rather than inside a single LLM provider, so every frontier or local model inherits the same deterministic protection.
+          </p>
         </div>
+
+        <!-- Layer 1: Model-Agnostic Bar -->
+        <div class="eco-model-bar">
+          <div class="eco-model-head">
+            <span class="eco-sub-kicker" data-i18n="ecoModelsLabel">WORKS WITH ANY UNDERLYING MODEL</span>
+            <span class="eco-model-note" data-i18n="ecoModelsNote">Frontier APIs &amp; Local Weights</span>
+          </div>
+          <div class="eco-model-pills">
+            <span class="harness-chip">Anthropic Claude (Opus / Sonnet)</span>
+            <span class="harness-chip">OpenAI (GPT / o-series / Codex)</span>
+            <span class="harness-chip">Google Gemini</span>
+            <span class="harness-chip">Meta Muse (Spark / Wonder / Ember)</span>
+            <span class="harness-chip">DeepSeek</span>
+            <span class="harness-chip">Ollama / vLLM (Llama / Qwen)</span>
+          </div>
+        </div>
+
+        <!-- Layer 2: Native 1-Click Protect & Restore -->
+        <div class="eco-group-label" data-i18n="ecoNativeLabel">NATIVE 1-CLICK PROTECT &amp; LOSSLESS RESTORE</div>
+        <div class="eco-grid">
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Claude Code</span>
+              <span class="eco-proto">PreToolUse · EXIT-2</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoClaude">~/.claude/settings.json hook blocking dangerous Bash &amp; Write calls.</p>
+          </article>
+
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Cursor IDE</span>
+              <span class="eco-proto">MCP · JSON-RPC</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoCursor">Transparent stdio MCP wrapper inside ~/.cursor/mcp.json.</p>
+          </article>
+
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Meta Muse Code</span>
+              <span class="eco-proto">~/.config/muse · MCP</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoMuse">Wraps stdio mcp_servers in settings.json while preserving schema_version.</p>
+          </article>
+
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Google Antigravity</span>
+              <span class="eco-proto">PreToolUse + MCP</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoAgy">Strict protojson allow/deny hook + MCP server proxy integration.</p>
+          </article>
+
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Gemini CLI</span>
+              <span class="eco-proto">BeforeTool + MCP</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoGemini">Hooks into ~/.gemini/settings.json BeforeTool &amp; stdio MCP servers.</p>
+          </article>
+
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Windsurf IDE</span>
+              <span class="eco-proto">MCP · JSON-RPC</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoWindsurf">Auto-wraps stdio MCP servers in ~/.codeium/windsurf/mcp_config.json.</p>
+          </article>
+
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Claude Desktop</span>
+              <span class="eco-proto">MCP · JSON-RPC</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoDesktop">Protects local desktop MCP tools with SHA-256 rug-pull verification.</p>
+          </article>
+
+          <article class="eco-card">
+            <div class="eco-card-top">
+              <span class="eco-name">Hermes Agent</span>
+              <span class="eco-proto">Native Python Plugin</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoHermes">Cross-platform pre_tool_call &amp; post_tool_call guardrail plugin.</p>
+          </article>
+        </div>
+
+        <!-- Layer 3: Multi-Agent SDKs & Open Standards -->
+        <div class="eco-group-label" data-i18n="ecoSdkLabel">MULTI-AGENT FRAMEWORKS &amp; OPEN STANDARDS</div>
+        <div class="eco-sdk-grid">
+          <article class="eco-card compact">
+            <div class="eco-card-top">
+              <span class="eco-name">LangGraph / CrewAI / AutoGen</span>
+              <span class="eco-proto">Python SDK</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoLangGraph">Zero-dependency AzimaneClient, @guard_tool, and callback handler.</p>
+          </article>
+
+          <article class="eco-card compact">
+            <div class="eco-card-top">
+              <span class="eco-name">OpenClaw / Codex / Custom</span>
+              <span class="eco-proto">POST /api/ingest</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoHttp">Authenticated loopback JSON API with sub-millisecond verdict responses.</p>
+          </article>
+
+          <article class="eco-card compact">
+            <div class="eco-card-top">
+              <span class="eco-name">OpenTelemetry</span>
+              <span class="eco-proto">OTLP /v1/traces</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoOtlp">Ingest gen_ai.* span telemetry directly from existing agent pipelines.</p>
+          </article>
+
+          <article class="eco-card compact">
+            <div class="eco-card-top">
+              <span class="eco-name">Any Stdio MCP Server</span>
+              <span class="eco-proto">npx azimane mcp-proxy</span>
+            </div>
+            <p class="eco-desc" data-i18n="ecoMcpAny">Wrap any custom stdio MCP binary on the fly with --enforce.</p>
+          </article>
+        </div>
+
+        <p class="eco-trademark-note" data-i18n="ecoTrademark">
+          All product names and trademarks belong to their respective owners. Azimane is an independent open-source project and is not affiliated with or endorsed by Anthropic, Google, Meta, OpenAI, or Anysphere.
+        </p>
       </div>
     </section>
 
@@ -363,6 +484,7 @@
                 <select id="wl-harness" class="form-select">
                   <option value="claude-code">Claude Code</option>
                   <option value="cursor">Cursor / Windsurf</option>
+                  <option value="muse-code">Meta Muse Code</option>
                   <option value="gemini-antigravity">Gemini CLI / Antigravity</option>
                   <option value="hermes">Hermes / OpenClaw</option>
                   <option value="langgraph-mcp">LangGraph / Custom MCP</option>

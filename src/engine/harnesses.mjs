@@ -145,6 +145,23 @@ export function resolveHarness(rawId) {
     return HARNESS_MAP.get(aliases[normalized]);
   }
 
+  if (normalized === 'muse' || normalized === 'muse-code' || normalized === 'muse_code') {
+    if (!dynamicHarnesses.has('muse-code')) {
+      dynamicHarnesses.set('muse-code', {
+        id: 'muse-code',
+        group: 'coding agents',
+        groupZh: '程式編寫代理',
+        name: 'Muse Code',
+        shortName: 'muse-code',
+        description: 'Meta Muse Code CLI & stdio MCP guard',
+        descriptionZh: '監控 Meta Muse Code CLI 與 MCP 工具呼叫',
+        repoHint: 'meta/muse-code · mcp-stdio',
+        clusterY: -0.46
+      });
+    }
+    return dynamicHarnesses.get('muse-code');
+  }
+
   if (!dynamicHarnesses.has(normalized)) {
     const idx = dynamicHarnesses.size;
     const clusterY = -0.7 + ((idx * 0.37) % 1.5);

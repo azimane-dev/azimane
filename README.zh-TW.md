@@ -57,14 +57,17 @@ npx azimane --enable-watchers       # 額外開啟背景檔案監控與跨平台
 
 ---
 
-## 支援框架與串接方式
+## 支援框架與串接方式（模型無關）
+
+Azimane 守在工具與 MCP 執行層，無論底層使用 Anthropic Claude、OpenAI GPT/Codex、Google Gemini、Meta Muse（Spark / Wonder / Ember）、DeepSeek 或本地 Ollama/vLLM 模型皆可無縫保護：
 
 1. **Claude Code**：透過 `azimane-hook` 掛載 `PreToolUse`，於 `ENFORCE` 模式下高危操作以 exit code `2` 直接攔截。
-2. **Google Antigravity & Gemini CLI**：透過 `azimane-google-hook` 掛載 `PreToolUse` / `BeforeTool`，回傳嚴格標準 `{"decision":"allow"|"deny"}` JSON。
-3. **Cursor / Claude Desktop / Windsurf / Stdio MCP**：透明 JSON-RPC 代理（`npx azimane mcp-proxy --enforce -- <cmd>`）。
-4. **Python SDK（`sdk/python`）**：零依賴 `AzimaneClient`、`@guard_tool` 與 `AzimaneLangChainHandler`，自動讀取 `~/.azimane/ingest.token`。
-5. **Hermes Agent（`integrations/hermes/azimane`）**：跨平台 `pre_tool_call` / `post_tool_call` 插件。
-6. **OTLP & Universal HTTP API**：`POST /v1/traces` 與 `POST /api/ingest`。
+2. **Meta Muse Code**：支援一鍵保護與無損還原 `~/.config/muse/settings.json` 內的 `mcp_servers`（完整保留 `schema_version: 1` 與遠端 HTTP 設定）。
+3. **Google Antigravity & Gemini CLI**：透過 `azimane-google-hook` 掛載 `PreToolUse` / `BeforeTool`，回傳嚴格標準 `{"decision":"allow"|"deny"}` JSON。
+4. **Cursor / Claude Desktop / Windsurf / Stdio MCP**：透明 JSON-RPC 代理（`npx azimane mcp-proxy --enforce -- <cmd>`）。
+5. **Python SDK（`sdk/python`）**：零依賴 `AzimaneClient`、`@guard_tool` 與 `AzimaneLangChainHandler`，自動讀取 `~/.azimane/ingest.token`。
+6. **Hermes Agent（`integrations/hermes/azimane`）**：跨平台 `pre_tool_call` / `post_tool_call` 插件。
+7. **OTLP & Universal HTTP API**：`POST /v1/traces` 與 `POST /api/ingest`。
 
 ---
 

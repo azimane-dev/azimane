@@ -1,6 +1,6 @@
 {
   "name": "azimane",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Local-first runtime security sentinel and Azimuthal Sightline telemetry workbench for AI coding agents and MCP servers",
   "license": "Apache-2.0",
   "homepage": "https://azimane.dev",
@@ -17,6 +17,7 @@
     "claude-code",
     "cursor",
     "gemini-cli",
+    "muse-code",
     "guardrails",
     "agent-security",
     "owasp"
