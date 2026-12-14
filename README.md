@@ -72,6 +72,20 @@ Azimane guards the tool & MCP execution layer, so it works regardless of your un
 
 ---
 
+## Threat Model & Fail-Open vs. Fail-Closed
+
+Azimane is a **deterministic runtime guardrail at the AI agent tool / MCP execution layer** — designed to complement OS/container sandboxes as part of defense-in-depth:
+
+- **What Azimane defends against**:
+  - High-risk tool invocations before execution: destructive filesystem commands (`rm -rf /`, separated `-r -f` flags, disk wipes), credential & `.env` harvesting (`~/.ssh/*`, `~/.aws/credentials`, `${HOME}`), outbound data exfiltration & 60s secret-to-network taint chains, MCP tool poisoning / mid-session rug-pulls, guardrail tampering (`pkill azimane`, modifying hook configs), and common evasion techniques (quote-splitting `cat .e""nv`, POSIX backslash escapes `r\m`, percent-encoding `%2e%2e`, `file://` URIs, and path traversal normalization).
+- **What Azimane does NOT replace**:
+  - Azimane inspects structured tool/MCP calls and command strings deterministically (<1ms). It does **not** replace OS-level isolation (Docker/containers, VMs, macOS Seatbelt), kernel network firewalls, or secret managers, and deterministic string rules do not inspect arbitrary compiled binaries or encrypted runtime payloads inside custom scripts.
+- **Fail-Open Default vs. Strict Fail-Closed Mode**:
+  - By default, CLI hooks and the stdio MCP proxy fail-open after a 1.5s timeout if the local Azimane sentinel is stopped, preventing accidental IDE lockouts when Azimane is not running.
+  - Run `npx azimane status` to confirm `Sentinel : ONLINE` before sensitive sessions. For strict zero-trust enforcement that **blocks all tool calls when Azimane is unreachable**, set `AZIMANE_FAIL_CLOSED=1` or pass `--fail-closed`.
+
+---
+
 ## Testing
 
 ```bash

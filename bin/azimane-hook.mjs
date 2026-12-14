@@ -9,7 +9,7 @@
 import { readIngestToken } from '../src/security/auth.mjs';
 
 const AZIMANE_URL = (process.env.AZIMANE_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
-const FAIL_CLOSED = process.env.AZIMANE_FAIL_CLOSED === '1';
+const FAIL_CLOSED = process.env.AZIMANE_FAIL_CLOSED === '1' || process.argv.includes('--fail-closed');
 
 async function readStdin() {
   const chunks = [];

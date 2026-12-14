@@ -9,7 +9,7 @@
 import { readIngestToken } from '../src/security/auth.mjs';
 
 const AZIMANE_URL = (process.env.AZIMANE_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
-const FAIL_CLOSED = process.env.AZIMANE_FAIL_CLOSED === '1';
+const FAIL_CLOSED = process.env.AZIMANE_FAIL_CLOSED === '1' || process.argv.includes('--fail-closed');
 
 function parseCliHarness(argv) {
   const idx = argv.indexOf('--harness');
@@ -33,8 +33,10 @@ function normalizeGooglePayload(rawObj, forcedHarness) {
     const tc = rawObj.toolCall && typeof rawObj.toolCall === 'object' ? rawObj.toolCall : {};
     const args = tc.args && typeof tc.args === 'object' ? tc.args : {};
     const toolName = String(tc.name || 'agy_tool');
-    const command = String(args.CommandLine || args.command || args.cmd || '');
-    const target = String(args.Path || args.TargetFile || args.DirectoryPath || args.url || toolName);
+    const command = String(args.CommandLine || args.command || args.cmd || args.script || '');
+    const target = String(
+      args.Path || args.TargetFile || args.FilePath || args.AbsolutePath || args.DirectoryPath || args.Url || args.url || toolName
+    );
 
     return {
       harness,
@@ -51,8 +53,10 @@ function normalizeGooglePayload(rawObj, forcedHarness) {
 
   const input = rawObj.tool_input && typeof rawObj.tool_input === 'object' ? rawObj.tool_input : {};
   const toolName = String(rawObj.tool_name || 'gemini_tool');
-  const command = String(input.command || input.cmd || '');
-  const target = String(input.file_path || input.path || input.dir_path || input.url || toolName);
+  const command = String(input.command || input.cmd || input.script || '');
+  const target = String(
+    input.file_path || input.filepath || input.path || input.file || input.filename || input.dir_path || input.uri || input.url || toolName
+  );
 
   return {
     harness,

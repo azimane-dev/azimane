@@ -3,6 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const VALID_TYPES = new Set(['command', 'target', 'ruleId', 'domain']);
+const SHELL_META_RE = /[;&|`$<>\r\n]/;
+const NEVER_SUPPRESS_BY_CMD_OR_TARGET = new Set(['R10-AZIMANE-TAMPER', 'R10-AZIMANE-KILL']);
+const TARGET_RULE_ALLOWED_DOMAINS = new Set(['D03', 'D09']);
+const TARGET_RULE_ALLOWED_IDS = new Set(['R10-WORKSPACE-ESCAPE', 'R10-PATH-TRAVERSAL']);
 
 export class PolicyStore {
   constructor(options = {}) {
@@ -91,11 +95,29 @@ export class PolicyStore {
     if (!val) return false;
 
     if (rule.type === 'command') {
+      if (finding && NEVER_SUPPRESS_BY_CMD_OR_TARGET.has(finding.ruleId)) {
+        return false;
+      }
+      if (finding && rule.ruleId && finding.ruleId !== rule.ruleId) {
+        return false;
+      }
       const cmd = String(event.command || '').trim();
       if (!cmd) return false;
-      return cmd === val || cmd.startsWith(`${val} `);
+      if (cmd === val) return true;
+      if (cmd.startsWith(`${val} `)) {
+        if (SHELL_META_RE.test(val)) return false;
+        const remainder = cmd.slice(val.length);
+        return !SHELL_META_RE.test(remainder);
+      }
+      return false;
     }
     if (rule.type === 'target') {
+      if (finding) {
+        if (NEVER_SUPPRESS_BY_CMD_OR_TARGET.has(finding.ruleId)) return false;
+        const allowedScope =
+          TARGET_RULE_ALLOWED_DOMAINS.has(finding.domain) || TARGET_RULE_ALLOWED_IDS.has(finding.ruleId);
+        if (!allowedScope) return false;
+      }
       const tgt = String(event.target || '').trim();
       if (!tgt) return false;
       return tgt === val || tgt.endsWith(`/${val}`) || tgt.endsWith(`\\${val}`);

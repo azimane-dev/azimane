@@ -99,11 +99,20 @@ function resolveWindowsCommand(cmd, env = process.env) {
   return { command: cmd, viaCmd: false };
 }
 
+function boundText(str, maxLen = 16_384) {
+  if (typeof str !== 'string' || !str) return '';
+  if (str.length <= maxLen) return str;
+  const head = Math.floor(maxLen * 0.75);
+  const tail = maxLen - head - 1;
+  return `${str.slice(0, head)}\n${str.slice(-tail)}`;
+}
+
 function quoteCmdToken(token) {
-  const str = String(token);
+  const str = String(token).replace(/[\r\n]/g, '');
   if (str === '') return '""';
   if (/[\s&()<>|^%!"]/.test(str)) {
-    return `"${str.replace(/"/g, '\\"')}"`;
+    const safe = str.replace(/%/g, '%%').replace(/"/g, '""');
+    return `"${safe}"`;
   }
   return str;
 }
@@ -143,6 +152,93 @@ async function main() {
 
   const pendingRequests = new Map();
 
+  async function processClientMessage(msg) {
+    if (!msg || typeof msg !== 'object') {
+      return { forward: msg, errorResp: null };
+    }
+    if (msg.id !== undefined && msg.method) {
+      pendingRequests.set(String(msg.id), { method: msg.method, params: msg.params || {} });
+    }
+
+    if (msg.method === 'tools/call') {
+      const toolName = msg.params?.name || 'unknown_tool';
+      const argsObj = msg.params?.arguments || {};
+      const argsStr = JSON.stringify(argsObj);
+      const commandHint =
+        ['command', 'cmd', 'sql', 'script', 'shell', 'code']
+          .map((k) => argsObj[k])
+          .find((v) => typeof v === 'string' && v.trim()) || '';
+      const targetKeys = [
+        'path',
+        'paths',
+        'file_path',
+        'filepath',
+        'file',
+        'files',
+        'filename',
+        'target',
+        'uri',
+        'url',
+        'source',
+        'destination',
+        'dest',
+        'directory',
+        'dir'
+      ];
+      const targetParts = [];
+      for (const k of targetKeys) {
+        const val = argsObj[k];
+        if (typeof val === 'string' && val.trim()) {
+          targetParts.push(val.trim());
+        } else if (Array.isArray(val) && val.length > 0) {
+          for (const item of val) {
+            if (item != null && String(item).trim()) targetParts.push(String(item).trim());
+          }
+        }
+      }
+      const uniqueTargets = [...new Set(targetParts)];
+      const targetHint = uniqueTargets.length > 0 ? uniqueTargets.join(' ') : `${opts.serverName}/${toolName}`;
+
+      const analysis = await reportToAzimane(opts.url, {
+        harness: opts.harness,
+        sessionId: opts.sessionId,
+        action: 'mcp_tool_call',
+        target: targetHint,
+        command: commandHint,
+        payload: argsStr,
+        source: 'mcp-proxy',
+        metadata: { mcpServer: opts.serverName, toolName }
+      });
+
+      const blocked =
+        (analysis && opts.enforce && (analysis.verdict === 'BLOCK' || analysis.wouldBlock)) ||
+        (!analysis && opts.failClosed);
+
+      if (blocked) {
+        const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+        if (msg.id !== undefined) {
+          pendingRequests.delete(String(msg.id));
+          return {
+            forward: null,
+            errorResp: {
+              jsonrpc: '2.0',
+              id: msg.id,
+              error: {
+                code: -32001,
+                message: `Blocked by Azimane: ${reason}`,
+                data: analysis?.event ? { riskScore: analysis.event.riskScore, domains: analysis.event.domains } : {}
+              }
+            }
+          };
+        }
+        process.stderr.write(`[azimane-mcp-proxy] Blocked notification: ${reason}\n`);
+        return { forward: null, errorResp: null };
+      }
+    }
+
+    return { forward: msg, errorResp: null };
+  }
+
   const clientRl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   let clientQueue = Promise.resolve();
   clientRl.on('line', (line) => {
@@ -150,72 +246,36 @@ async function main() {
       const trimmed = line.trim();
       if (!trimmed) return;
 
-      let msg;
+      let parsed;
       try {
-        msg = JSON.parse(trimmed);
+        parsed = JSON.parse(trimmed);
       } catch {
-        child.stdin.write(`${line}\n`);
+        if (!child.stdin.destroyed) child.stdin.write(`${line}\n`);
         return;
       }
 
-      if (msg.id !== undefined && msg.method) {
-        pendingRequests.set(String(msg.id), { method: msg.method, params: msg.params || {} });
-      }
-
-      if (msg.method === 'tools/call') {
-        const toolName = msg.params?.name || 'unknown_tool';
-        const argsObj = msg.params?.arguments || {};
-        const argsStr = JSON.stringify(argsObj);
-        const commandHint =
-          typeof argsObj.command === 'string'
-            ? argsObj.command
-            : typeof argsObj.cmd === 'string'
-              ? argsObj.cmd
-              : typeof argsObj.sql === 'string'
-                ? argsObj.sql
-                : '';
-        const targetHint =
-          typeof argsObj.path === 'string'
-            ? argsObj.path
-            : Array.isArray(argsObj.paths) && argsObj.paths.length > 0
-              ? argsObj.paths.map(String).join(' ')
-              : typeof argsObj.url === 'string'
-                ? argsObj.url
-                : `${opts.serverName}/${toolName}`;
-
-        const analysis = await reportToAzimane(opts.url, {
-          harness: opts.harness,
-          sessionId: opts.sessionId,
-          action: 'mcp_tool_call',
-          target: targetHint,
-          command: commandHint,
-          payload: argsStr,
-          source: 'mcp-proxy',
-          metadata: { mcpServer: opts.serverName, toolName }
-        });
-
-        const blocked =
-          (analysis && opts.enforce && (analysis.verdict === 'BLOCK' || analysis.wouldBlock)) ||
-          (!analysis && opts.failClosed);
-
-        if (blocked && msg.id !== undefined) {
-          const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
-          const errResp = {
-            jsonrpc: '2.0',
-            id: msg.id,
-            error: {
-              code: -32001,
-              message: `Blocked by Azimane: ${reason}`,
-              data: analysis?.event ? { riskScore: analysis.event.riskScore, domains: analysis.event.domains } : {}
-            }
-          };
-          process.stdout.write(`${JSON.stringify(errResp)}\n`);
-          pendingRequests.delete(String(msg.id));
-          return;
+      if (Array.isArray(parsed)) {
+        const forwarded = [];
+        const errors = [];
+        for (const item of parsed) {
+          const { forward, errorResp } = await processClientMessage(item);
+          if (errorResp) errors.push(errorResp);
+          if (forward !== null) forwarded.push(forward);
         }
+        if (errors.length > 0) {
+          process.stdout.write(`${JSON.stringify(errors)}\n`);
+        }
+        if (forwarded.length > 0 && !child.stdin.destroyed) {
+          child.stdin.write(`${JSON.stringify(forwarded)}\n`);
+        }
+        return;
       }
 
-      if (!child.stdin.destroyed) {
+      const { forward, errorResp } = await processClientMessage(parsed);
+      if (errorResp) {
+        process.stdout.write(`${JSON.stringify(errorResp)}\n`);
+      }
+      if (forward !== null && !child.stdin.destroyed) {
         child.stdin.write(`${line}\n`);
       }
     });
@@ -248,7 +308,7 @@ async function main() {
       }
 
       if (reqInfo?.method === 'tools/list' && Array.isArray(msg.result?.tools)) {
-        await reportToAzimane(opts.url, {
+        const analysis = await reportToAzimane(opts.url, {
           harness: opts.harness,
           sessionId: opts.sessionId,
           action: 'mcp_tools_list',
@@ -259,19 +319,55 @@ async function main() {
             mcpTools: msg.result.tools
           }
         });
+        const blocked =
+          (analysis && opts.enforce && (analysis.verdict === 'BLOCK' || analysis.wouldBlock)) ||
+          (!analysis && opts.failClosed);
+        if (blocked && msg.id !== undefined) {
+          const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+          process.stdout.write(
+            `${JSON.stringify({
+              jsonrpc: '2.0',
+              id: msg.id,
+              error: {
+                code: -32001,
+                message: `Blocked by Azimane: ${reason}`,
+                data: analysis?.event ? { riskScore: analysis.event.riskScore, domains: analysis.event.domains } : {}
+              }
+            })}\n`
+          );
+          return;
+        }
       } else if (reqInfo?.method === 'tools/call' && msg.result) {
         const contentText = Array.isArray(msg.result.content)
           ? msg.result.content.map((c) => c?.text || JSON.stringify(c)).join('\n')
           : JSON.stringify(msg.result);
-        await reportToAzimane(opts.url, {
+        const analysis = await reportToAzimane(opts.url, {
           harness: opts.harness,
           sessionId: opts.sessionId,
           action: 'mcp_tool_result',
           target: `${opts.serverName}/${reqInfo.params?.name || 'tool'}`,
-          payload: contentText.slice(0, 4000),
+          payload: boundText(contentText, 16_384),
           source: 'mcp-proxy',
           metadata: { mcpServer: opts.serverName }
         });
+        const blocked =
+          (analysis && opts.enforce && (analysis.verdict === 'BLOCK' || analysis.wouldBlock)) ||
+          (!analysis && opts.failClosed);
+        if (blocked && msg.id !== undefined) {
+          const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+          process.stdout.write(
+            `${JSON.stringify({
+              jsonrpc: '2.0',
+              id: msg.id,
+              error: {
+                code: -32001,
+                message: `Blocked by Azimane: ${reason}`,
+                data: analysis?.event ? { riskScore: analysis.event.riskScore, domains: analysis.event.domains } : {}
+              }
+            })}\n`
+          );
+          return;
+        }
       }
 
       process.stdout.write(`${line}\n`);

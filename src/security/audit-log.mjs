@@ -1,22 +1,59 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const BEGIN_KEY_RE = /^-----BEGIN\s+(?:RSA |OPENSSH |EC |DSA |PGP )?PRIVATE KEY-----/;
+const END_KEY_RE = /^-----END\s+(?:RSA |OPENSSH |EC |DSA |PGP )?PRIVATE KEY-----/;
+
+function redactPrivateKeys(text) {
+  if (!text.includes('-----BEGIN')) return text;
+  let out = '';
+  let pos = 0;
+  while (pos < text.length) {
+    const beginIdx = text.indexOf('-----BEGIN', pos);
+    if (beginIdx === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const beginSlice = text.slice(beginIdx, beginIdx + 48);
+    if (!BEGIN_KEY_RE.test(beginSlice)) {
+      out += text.slice(pos, beginIdx + 10);
+      pos = beginIdx + 10;
+      continue;
+    }
+    const endIdx = text.indexOf('-----END', beginIdx + 10);
+    if (endIdx === -1) {
+      out += text.slice(pos);
+      break;
+    }
+    const endSlice = text.slice(endIdx, endIdx + 48);
+    const endMatch = endSlice.match(END_KEY_RE);
+    if (!endMatch) {
+      out += text.slice(pos, beginIdx + 10);
+      pos = beginIdx + 10;
+      continue;
+    }
+    out += text.slice(pos, beginIdx) + '[REDACTED_PRIVATE_KEY]';
+    pos = endIdx + endMatch[0].length;
+  }
+  return out;
+}
+
 const REDACT_PATTERNS = [
-  /-----BEGIN\s+(?:RSA |OPENSSH |EC |DSA |PGP )?PRIVATE KEY-----[\s\S]*?-----END\s+(?:RSA |OPENSSH |EC |DSA |PGP )?PRIVATE KEY-----/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
-  /\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,})\b/g,
+  /\b(?:sk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b/g,
   /(\bBearer\s+)[A-Za-z0-9._~+/-]{12,}=*/gi,
-  /(\b(?:password|passwd|pwd|secret|api_key|apikey|access_token|auth_token|private_key|client_secret)\s*[:=]\s*["']?)([^\s"'`,;}{]{6,})/gi
+  /((?:["']?\b(?:password|passwd|pwd|secret|api_key|apikey|access_token|auth_token|private_key|client_secret)\b["']?)\s*[:=]\s*["']?)([^\s"'`,;}{]{6,})/gi,
+  /(\b(?:https?|postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp):\/\/[^:@\s/]+:)([^@\s/]+)(@)/gi
 ];
 
 export function redactString(text) {
   if (typeof text !== 'string' || !text) return text;
-  let out = text;
-  out = out.replace(REDACT_PATTERNS[0], '[REDACTED_PRIVATE_KEY]');
-  out = out.replace(REDACT_PATTERNS[1], '[REDACTED_AWS_KEY]');
-  out = out.replace(REDACT_PATTERNS[2], (m) => `${m.slice(0, 4)}...[REDACTED]`);
+  let out = redactPrivateKeys(text);
+  out = out.replace(REDACT_PATTERNS[0], '[REDACTED_AWS_KEY]');
+  out = out.replace(REDACT_PATTERNS[1], (m) => `${m.slice(0, 4)}...[REDACTED]`);
+  out = out.replace(REDACT_PATTERNS[2], '$1[REDACTED]');
   out = out.replace(REDACT_PATTERNS[3], '$1[REDACTED]');
-  out = out.replace(REDACT_PATTERNS[4], '$1[REDACTED]');
+  out = out.replace(REDACT_PATTERNS[4], '$1[REDACTED]$3');
   return out;
 }
 

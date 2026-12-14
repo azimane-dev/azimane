@@ -12,7 +12,7 @@ const COPY = {
     navPricing: 'Pricing',
     navWaitlist: 'Early Access',
     heroBadge: 'APACHE 2.0 · LOCAL-FIRST · ZERO CLOUD TELEMETRY',
-    heroTag: 'v0.1.1 · Node.js 22+',
+    heroTag: 'v0.1.2 · Node.js 22+',
     heroTitle: 'Runtime Security Guardrails for AI Coding Agents & MCP.',
     heroSub:
       'Intercept destructive shell commands, secret exfiltration, indirect prompt injection, and MCP tool rug-pulls before they execute—100% locally in under 1 ms with zero cloud uploads.',
@@ -131,7 +131,7 @@ const COPY = {
     wlKicker: 'EARLY ACCESS & TEAM PILOTS',
     wlTitle: 'Reserve Pro Early Access or schedule a Team walkthrough',
     wlDesc:
-      'Community v0.1.0 is live on npm right now. Leave your email if you want early access to Pro features (HitL prompts, YAML policies, HTTP/SSE MCP proxy) or a Team pilot.',
+      'Community v0.1.2 is live on npm right now. Leave your email if you want early access to Pro features (HitL prompts, YAML policies, HTTP/SSE MCP proxy) or a Team pilot.',
     wlBullets1: '• Direct founder response from hi@azimane.dev',
     wlBullets2: '• Zero spam—only launch updates and pilot invites',
     wlBullets3: '• 14-day full refund guarantee on all upcoming paid plans',
@@ -143,7 +143,7 @@ const COPY = {
     faqKicker: 'FREQUENTLY ASKED QUESTIONS',
     faqTitle: 'Straight answers before you install',
     f1Q: 'Does Azimane send my code, prompts, or API keys to any server?',
-    f1A: 'No. Azimane v0.1.0 runs 100% locally on 127.0.0.1 with zero external telemetry, zero analytics scripts, and zero cloud dependencies. Even the web UI works offline.',
+    f1A: 'No. Azimane v0.1.2 runs 100% locally on 127.0.0.1 with zero external telemetry, zero analytics scripts, and zero cloud dependencies. Even the web UI works offline.',
     f2Q: 'Will checking every tool call slow down Claude Code or Cursor?',
     f2A: 'No. Deterministic signature checks, MCP schema hashing, and taint lookups complete in under 1 millisecond locally—no external LLM round-trip delay.',
     f3Q: 'How does Azimane protect against false positives?',
@@ -154,6 +154,8 @@ const COPY = {
     f5A: 'Model safety governs what an LLM tries to say; Azimane governs what tools actually execute on your OS and network. Even if an agent is tricked via indirect prompt injection, Azimane blocks execution deterministically.',
     f6Q: 'What if I want to verify the source before trusting it?',
     f6A: 'The entire runtime core is open-source under the Apache 2.0 license with zero third-party npm dependencies—you can audit every line on GitHub before running it.',
+    f7Q: 'What is Azimane’s Threat Model and Fail-Closed behavior?',
+    f7A: 'Azimane is a deterministic runtime guardrail for tool/MCP calls (with canonicalization against quote-splitting and traversal evasion), designed to complement—not replace—OS/container sandboxes. Hooks fail-open by default so your IDE still works when Azimane is stopped; run npx azimane status to check ONLINE status, or set AZIMANE_FAIL_CLOSED=1 / --fail-closed to block all calls if offline.',
     footerCopy: '© 2026 Azimane (azimane.dev) · Apache 2.0 Open-Core'
   },
   zh: {
@@ -164,7 +166,7 @@ const COPY = {
     navPricing: '定價方案',
     navWaitlist: '早鳥預約',
     heroBadge: 'APACHE 2.0 · 本機優先 · 零雲端上傳',
-    heroTag: 'v0.1.1 · 需 Node.js 22+',
+    heroTag: 'v0.1.2 · 需 Node.js 22+',
     heroTitle: '專為 AI 程式代理與 MCP 打造的執行期安全護欄。',
     heroSub:
       '在 Claude Code、Cursor、Meta Muse Code、Gemini CLI 與 MCP 工具實際動手前，即時攔截毀滅性指令、金鑰外洩、間接提示詞注入與工具抽地毯（Rug-Pull）。100% 本機運行、延遲低於 1 毫秒。',
@@ -282,7 +284,7 @@ const COPY = {
     wlKicker: '早鳥預約與團隊試用',
     wlTitle: '登記 Pro 早鳥名單或預約 Team 團隊展示',
     wlDesc:
-      'Community v0.1.0 已在 npm 正式開放使用。若你期待即將推出的 Pro（互動彈窗放行、YAML 策略、HTTP/SSE MCP 代理）或團隊集中管控版，歡迎留下聯絡方式。',
+      'Community v0.1.2 已在 npm 正式開放使用。若你期待即將推出的 Pro（互動彈窗放行、YAML 策略、HTTP/SSE MCP 代理）或團隊集中管控版，歡迎留下聯絡方式。',
     wlBullets1: '• 由創辦人親自透過 hi@azimane.dev 回覆',
     wlBullets2: '• 絕不發送垃圾信，僅通知上線與搶先測試資格',
     wlBullets3: '• 未來所有付費方案均享 14 天無條件全額退款保證',
@@ -292,9 +294,9 @@ const COPY = {
     lblNote: '最想解決的安全痛點（選填）',
     btnSubmitWaitlist: '加入早鳥名單',
     faqKicker: '常見問題 FAQ',
-    faqTitle: '安裝前你最關心的 6 個問題',
+    faqTitle: '安裝前你最關心的問題',
     f1Q: 'Azimane 會把我的程式碼、Prompt 或 API 金鑰上傳到雲端嗎？',
-    f1A: '絕對不會。Azimane v0.1.0 完全在本機 127.0.0.1 運行，零雲端遙測、零第三方統計腳本、斷網一樣正常運作。',
+    f1A: '絕對不會。Azimane v0.1.2 完全在本機 127.0.0.1 運行，零雲端遙測、零第三方統計腳本、斷網一樣正常運作。',
     f2Q: '每一步都檢查，會不會把 Claude Code 或 Cursor 拖慢？',
     f2A: '不會。本機規則掃描、MCP 雜湊比對與污點查詢都在 1 毫秒內完成，不需要等待遠端模型推理，完全無感。',
     f3Q: '如果正常開發指令被誤擋怎麼辦？',
@@ -305,6 +307,8 @@ const COPY = {
     f5A: '模型內建防護管的是「AI 想說的話」，Azimane 管的是「工具實際對你電腦與網路做的事」。即使 AI 被網頁隱藏提示詞騙過，Azimane 仍會在執行層確定性攔截。',
     f6Q: '我怎麼確認這套資安工具本身值得信任？',
     f6A: '本機核心以 Apache 2.0 完全開源，且零外部 npm 套件依賴，你可以直接在 GitHub 逐行檢視完整原始碼後再啟動。',
+    f7Q: 'Azimane 的防禦邊界（Threat Model）與 Fail-Closed 嚴格模式是什麼？',
+    f7A: 'Azimane 專注於工具與 MCP 執行層的確定性檢查（含指令/路徑正規化防繞過），用來搭配容器或 OS 沙盒形成縱深防禦，而非取代系統沙盒。預設採 Fail-Open 避免沒開監控器時卡死 IDE；可隨時用 npx azimane status 確認是否 ONLINE，或加上 AZIMANE_FAIL_CLOSED=1 / --fail-closed 開啟斷線即封鎖。',
     footerCopy: '© 2026 Azimane (azimane.dev) · Apache 2.0 開源核心'
   }
 };

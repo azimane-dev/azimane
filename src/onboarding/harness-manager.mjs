@@ -497,7 +497,7 @@ export class HarnessManager {
 
     if (!alreadyHas) {
       data.hooks.PreToolUse.push({
-        matcher: 'Bash|Write|Edit|MultiEdit|WebFetch',
+        matcher: 'Bash|Read|Write|Edit|MultiEdit|Grep|Glob|WebFetch',
         hooks: [{ type: 'command', command: `${this.resolveNodeCmdToken()} "${p.hookScript}"` }]
       });
       writeJsonPretty(p.claudeSettings, data);
@@ -644,7 +644,7 @@ export class HarnessManager {
       enabled: true,
       PreToolUse: [
         {
-          matcher: 'run_command|write_file|edit_file',
+          matcher: 'run_command|write_file|edit_file|read_file|call_mcp_tool|read_resource',
           hooks: [
             {
               type: 'command',

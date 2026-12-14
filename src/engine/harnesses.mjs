@@ -103,16 +103,29 @@ export const HARNESSES = [
 export const HARNESS_MAP = new Map(HARNESSES.map((h) => [h.id, h]));
 
 const dynamicHarnesses = new Map();
+const FORBIDDEN_HARNESS_IDS = new Set([
+  '__proto__',
+  'prototype',
+  'constructor',
+  'tostring',
+  'valueof',
+  'hasownproperty'
+]);
+const MAX_DYNAMIC_HARNESSES = 64;
 
 /**
  * Resolves a harness profile by id (case-insensitive / alias-friendly) and
  * auto-registers unknown custom harnesses so any external framework works out of the box.
  */
 export function resolveHarness(rawId) {
-  const normalized = String(rawId || 'custom-agent')
+  let normalized = String(rawId || 'custom-agent')
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9_-]+/g, '-');
+
+  if (!normalized || FORBIDDEN_HARNESS_IDS.has(normalized)) {
+    normalized = 'custom-agent';
+  }
 
   if (HARNESS_MAP.has(normalized)) return HARNESS_MAP.get(normalized);
 
@@ -141,7 +154,7 @@ export function resolveHarness(rawId) {
     fs: 'fs-canary'
   };
 
-  if (aliases[normalized] && HARNESS_MAP.has(aliases[normalized])) {
+  if (Object.prototype.hasOwnProperty.call(aliases, normalized) && HARNESS_MAP.has(aliases[normalized])) {
     return HARNESS_MAP.get(aliases[normalized]);
   }
 
@@ -163,13 +176,19 @@ export function resolveHarness(rawId) {
   }
 
   if (!dynamicHarnesses.has(normalized)) {
+    if (dynamicHarnesses.size >= MAX_DYNAMIC_HARNESSES) {
+      normalized = 'custom-agent';
+    }
+  }
+
+  if (!dynamicHarnesses.has(normalized)) {
     const idx = dynamicHarnesses.size;
     const clusterY = -0.7 + ((idx * 0.37) % 1.5);
     dynamicHarnesses.set(normalized, {
       id: normalized,
       group: 'autonomous',
       groupZh: '自主任務框架',
-      name: String(rawId || normalized),
+      name: normalized === 'custom-agent' ? 'Custom Agent' : String(rawId || normalized),
       shortName: normalized,
       description: 'Custom external agent harness telemetry',
       descriptionZh: '外部自訂代理框架即時遙測連線',

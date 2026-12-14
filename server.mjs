@@ -18,7 +18,7 @@ import { AuditLogger } from './src/security/audit-log.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const AZIMANE_VERSION = '0.1.1';
+export const AZIMANE_VERSION = '0.1.2';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -33,18 +33,38 @@ const MIME_TYPES = {
 
 function readBody(req, maxBytes = 2 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    const contentLength = Number(req.headers?.['content-length']);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      const err = new Error('Request body too large');
+      err.statusCode = 413;
+      req.resume();
+      fail(err);
+      return;
+    }
+
     let size = 0;
     const chunks = [];
     req.on('data', (chunk) => {
+      if (settled) return;
       size += chunk.length;
       if (size > maxBytes) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+        const err = new Error('Request body too large');
+        err.statusCode = 413;
+        req.resume();
+        fail(err);
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (settled) return;
+      settled = true;
       const raw = Buffer.concat(chunks).toString('utf8');
       if (!raw.trim()) {
         resolve({});
@@ -56,12 +76,12 @@ function readBody(req, maxBytes = 2 * 1024 * 1024) {
         resolve({ raw });
       }
     });
-    req.on('error', reject);
+    req.on('error', fail);
   });
 }
 
 function createInitialDomainStats() {
-  const map = {};
+  const map = Object.create(null);
   for (const d of DOMAINS) {
     map[d.id] = {
       id: d.id,
@@ -76,7 +96,7 @@ function createInitialDomainStats() {
 }
 
 function createInitialHarnessStats() {
-  const map = {};
+  const map = Object.create(null);
   for (const h of HARNESSES) {
     map[h.id] = {
       id: h.id,
@@ -214,18 +234,22 @@ export function createAzimaneServer(options = {}) {
     }
   }
 
-  function snapshot() {
+  function buildKpi() {
     const activeHarnesses = Object.values(state.harnessStats).filter((h) => h.totalEvents > 0).length;
+    return {
+      ...state.kpi,
+      activeHarnesses,
+      totalKnownHarnesses: Object.keys(state.harnessStats).length
+    };
+  }
+
+  function snapshot() {
     return {
       version: AZIMANE_VERSION,
       startedAt: state.startedAt,
       mode: detector.mode,
       watchedRoot: detector.watchedRoot,
-      kpi: {
-        ...state.kpi,
-        activeHarnesses,
-        totalKnownHarnesses: Object.keys(state.harnessStats).length
-      },
+      kpi: buildKpi(),
       domains: DOMAINS,
       domainStats: state.domainStats,
       harnessGroups: HARNESS_GROUPS,
@@ -251,23 +275,29 @@ export function createAzimaneServer(options = {}) {
   function processEvent(rawEvent) {
     const analyzed = detector.analyze(rawEvent);
 
-    if (!state.harnessStats[analyzed.harness]) {
-      const profile = resolveHarness(analyzed.harness);
-      state.harnessStats[analyzed.harness] = {
-        id: profile.id,
-        name: profile.name,
-        group: profile.group,
-        totalEvents: 0,
-        threatEvents: 0,
-        blockedEvents: 0,
-        maxRisk: 0,
-        lastSeverity: 'SAFE',
-        lastAction: null,
-        lastEventAt: null
-      };
+    let harnessKey = analyzed.harness;
+    if (!Object.prototype.hasOwnProperty.call(state.harnessStats, harnessKey)) {
+      if (Object.keys(state.harnessStats).length >= 72) {
+        harnessKey = 'custom-agent';
+      }
+      if (!Object.prototype.hasOwnProperty.call(state.harnessStats, harnessKey)) {
+        const profile = resolveHarness(harnessKey);
+        state.harnessStats[harnessKey] = {
+          id: profile.id,
+          name: profile.name,
+          group: profile.group,
+          totalEvents: 0,
+          threatEvents: 0,
+          blockedEvents: 0,
+          maxRisk: 0,
+          lastSeverity: 'SAFE',
+          lastAction: null,
+          lastEventAt: null
+        };
+      }
     }
 
-    const hs = state.harnessStats[analyzed.harness];
+    const hs = state.harnessStats[harnessKey];
     hs.totalEvents += 1;
     hs.lastSeverity = analyzed.severity;
     hs.lastAction = analyzed.summary;
@@ -277,7 +307,7 @@ export function createAzimaneServer(options = {}) {
     if (analyzed.verdict === 'BLOCK' || analyzed.wouldBlock) hs.blockedEvents += 1;
 
     for (const domId of analyzed.domains) {
-      const ds = state.domainStats[domId];
+      const ds = Object.prototype.hasOwnProperty.call(state.domainStats, domId) ? state.domainStats[domId] : null;
       if (!ds) continue;
       ds.totalHits += 1;
       if (analyzed.verdict === 'BLOCK' || analyzed.wouldBlock) ds.blockedHits += 1;
@@ -307,13 +337,15 @@ export function createAzimaneServer(options = {}) {
       state.recentEvents = state.recentEvents.slice(-250);
     }
 
-    broadcast('event', {
-      event: persisted,
-      kpi: snapshot().kpi,
-      domainStats: state.domainStats,
-      harnessStats: state.harnessStats,
-      taintedSessions: detector.getTaintedSessions()
-    });
+    if (sseClients.size > 0) {
+      broadcast('event', {
+        event: persisted,
+        kpi: buildKpi(),
+        domainStats: state.domainStats,
+        harnessStats: state.harnessStats,
+        taintedSessions: detector.getTaintedSessions()
+      });
+    }
 
     return persisted;
   }
@@ -339,8 +371,19 @@ export function createAzimaneServer(options = {}) {
   function normalizeClaudeHook(body) {
     const toolName = String(body.tool_name || body.tool || 'claude_tool');
     const input = body.tool_input && typeof body.tool_input === 'object' ? body.tool_input : {};
-    const command = String(input.command || input.cmd || body.command || '');
-    const target = String(input.file_path || input.path || input.url || body.target || toolName);
+    const command = String(input.command || input.cmd || input.script || body.command || '');
+    const target = String(
+      input.file_path ||
+        input.filepath ||
+        input.path ||
+        input.file ||
+        input.filename ||
+        input.notebook_path ||
+        input.uri ||
+        input.url ||
+        body.target ||
+        toolName
+    );
     const payload =
       body.tool_response != null
         ? JSON.stringify(body.tool_response)
@@ -372,16 +415,19 @@ export function createAzimaneServer(options = {}) {
     return out;
   }
 
-  function extractOtlpEvents(body) {
+  function extractOtlpEvents(body, maxSpans = 200) {
     const events = [];
     const resourceSpans = Array.isArray(body?.resourceSpans) ? body.resourceSpans : [];
     for (const rs of resourceSpans) {
+      if (events.length >= maxSpans) break;
       const resAttrs = attrsToMap(rs?.resource?.attributes);
       const harness = resAttrs['service.name'] || resAttrs['agent.framework'] || 'langgraph-crewai';
       const scopeSpans = Array.isArray(rs?.scopeSpans) ? rs.scopeSpans : [];
       for (const ss of scopeSpans) {
+        if (events.length >= maxSpans) break;
         const spans = Array.isArray(ss?.spans) ? ss.spans : [];
         for (const span of spans) {
+          if (events.length >= maxSpans) break;
           const attrs = attrsToMap(span?.attributes);
           events.push({
             harness,
@@ -416,7 +462,7 @@ export function createAzimaneServer(options = {}) {
             enabled: true,
             PreToolUse: [
               {
-                matcher: 'run_command|write_file|edit_file',
+                matcher: 'run_command|write_file|edit_file|read_file|call_mcp_tool|read_resource',
                 hooks: [{ type: 'command', command: `node "${googleHookScript}" --harness antigravity`, timeout: 5 }]
               }
             ]
@@ -440,7 +486,7 @@ export function createAzimaneServer(options = {}) {
           hooks: {
             PreToolUse: [
               {
-                matcher: 'Bash|Write|Edit|MultiEdit|WebFetch',
+                matcher: 'Bash|Read|Write|Edit|MultiEdit|Grep|Glob|WebFetch',
                 hooks: [{ type: 'command', command: `node "${hookScript}"` }]
               }
             ]
@@ -493,54 +539,60 @@ export function createAzimaneServer(options = {}) {
   }
 
   const server = http.createServer(async (req, res) => {
-    // 1. Strict Host validation against DNS rebinding
-    if (!auth.isAllowedHost(req.headers.host, activePort)) {
-      sendJson(req, res, 403, { error: 'Forbidden host header: loopback access only' });
-      return;
-    }
-
-    const reqUrl = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
-    const pathname = reqUrl.pathname;
-
-    // 2. Strict CORS preflight (never '*')
-    if (req.method === 'OPTIONS') {
-      const allowedOrigin = auth.getAllowedCorsOrigin(req.headers.origin, activePort);
-      if (req.headers.origin && !allowedOrigin) {
-        sendJson(req, res, 403, { error: 'Origin not allowed' });
+    try {
+      // 1. Strict Host validation against DNS rebinding
+      if (!auth.isAllowedHost(req.headers.host, activePort)) {
+        sendJson(req, res, 403, { error: 'Forbidden host header: loopback access only' });
         return;
       }
-      res.writeHead(204, {
-        ...corsHeaders(req),
-        'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Azimane-Token, X-Azimane-Admin'
-      });
-      res.end();
-      return;
-    }
 
-    // Reject cross-origin requests from non-loopback browser pages
-    if (req.headers.origin && !auth.getAllowedCorsOrigin(req.headers.origin, activePort)) {
-      sendJson(req, res, 403, { error: 'Cross-origin request denied' });
-      return;
-    }
-
-    const requireAdmin = () => {
-      if (!auth.verifyAdminRequest(req)) {
-        sendJson(req, res, 401, { error: 'Admin authentication required' });
-        return false;
+      let reqUrl;
+      try {
+        reqUrl = new URL(req.url || '/', `http://${req.headers.host || '127.0.0.1'}`);
+      } catch {
+        sendJson(req, res, 400, { error: 'Malformed request URL' });
+        return;
       }
-      return true;
-    };
+      const pathname = reqUrl.pathname;
 
-    const requireIngest = () => {
-      if (!auth.verifyIngestRequest(req)) {
-        sendJson(req, res, 401, { error: 'Ingest token required (Authorization: Bearer <ingest_token>)' });
-        return false;
+      // 2. Strict CORS preflight (never '*')
+      if (req.method === 'OPTIONS') {
+        const allowedOrigin = auth.getAllowedCorsOrigin(req.headers.origin, activePort);
+        if (req.headers.origin && !allowedOrigin) {
+          sendJson(req, res, 403, { error: 'Origin not allowed' });
+          return;
+        }
+        res.writeHead(204, {
+          ...corsHeaders(req),
+          'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+          'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Azimane-Token, X-Azimane-Admin'
+        });
+        res.end();
+        return;
       }
-      return true;
-    };
 
-    try {
+      // Reject cross-origin requests from non-loopback browser pages
+      if (req.headers.origin && !auth.getAllowedCorsOrigin(req.headers.origin, activePort)) {
+        sendJson(req, res, 403, { error: 'Cross-origin request denied' });
+        return;
+      }
+
+      const requireAdmin = () => {
+        if (!auth.verifyAdminRequest(req)) {
+          sendJson(req, res, 401, { error: 'Admin authentication required' });
+          return false;
+        }
+        return true;
+      };
+
+      const requireIngest = () => {
+        if (!auth.verifyIngestRequest(req)) {
+          sendJson(req, res, 401, { error: 'Ingest token required (Authorization: Bearer <ingest_token>)' });
+          return false;
+        }
+        return true;
+      };
+
       // One-click browser auth exchange -> sets HttpOnly SameSite=Strict cookie & redirects to /
       if (req.method === 'GET' && pathname === '/auth') {
         const tok = reqUrl.searchParams.get('token') || '';
@@ -579,6 +631,9 @@ export function createAzimaneServer(options = {}) {
       if (req.method === 'POST' && pathname === '/api/ingest') {
         if (!requireIngest()) return;
         const body = await readBody(req);
+        if (body?.metadata && typeof body.metadata === 'object' && 'ignoreBurst' in body.metadata) {
+          delete body.metadata.ignoreBurst;
+        }
         const evt = processEvent(body);
         sendJson(req, res, 200, {
           ok: true,
@@ -833,9 +888,15 @@ export function createAzimaneServer(options = {}) {
 
       sendJson(req, res, 404, { error: 'Not found' });
     } catch (err) {
-      sendJson(req, res, 500, { error: err.message });
+      if (!res.headersSent) {
+        const statusCode = err?.statusCode || 500;
+        sendJson(req, res, statusCode, { error: err?.message || 'Internal error' });
+      }
     }
   });
+
+  server.headersTimeout = 10_000;
+  server.requestTimeout = 15_000;
 
   const heartbeat = setInterval(() => {
     for (const client of sseClients) {

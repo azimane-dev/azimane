@@ -48,6 +48,10 @@ Options (start):
 Options (protect / restore):
   --target <id|all>     Target harness id (default: all)
 
+Security / Fail-Closed:
+  Hooks & MCP proxies default to fail-open (1.5s timeout) when Azimane is offline.
+  Set AZIMANE_FAIL_CLOSED=1 or pass --fail-closed to block all tool calls if offline.
+
 General:
   -h, --help            Show help
   -v, --version         Show version
@@ -131,8 +135,27 @@ async function main() {
   if (cmd === 'status') {
     const hm = new HarnessManager();
     const items = hm.scanAll();
+    let sentinelOnline = false;
+    const probeUrl = `http://${opts.host}:${opts.port}/`;
+    try {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 350);
+      const res = await fetch(probeUrl, { signal: controller.signal });
+      clearTimeout(t);
+      sentinelOnline = Boolean(res && res.status < 500);
+    } catch {
+      sentinelOnline = false;
+    }
+
     console.log(`\n  Azimane v${AZIMANE_VERSION} // Local Harness Status`);
     console.log('  ---------------------------------------------');
+    console.log(
+      `  Sentinel   : ${
+        sentinelOnline
+          ? `ONLINE (${probeUrl})`
+          : 'OFFLINE (run "npx azimane" to enforce; hooks default to fail-open unless AZIMANE_FAIL_CLOSED=1 / --fail-closed)'
+      }`
+    );
     for (const item of items) {
       const stateLabel = item.protected ? '[PROTECTED]' : item.detected ? '[DETECTED]' : '[NOT FOUND]';
       console.log(`  ${stateLabel.padEnd(12)} ${item.name} — ${item.details}`);

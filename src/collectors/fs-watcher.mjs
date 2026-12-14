@@ -44,6 +44,16 @@ export class FsWatcherCollector {
         const prev = this.recentPaths.get(fullPath) || 0;
         if (now - prev < 180) return;
         this.recentPaths.set(fullPath, now);
+        if (this.recentPaths.size > 2000) {
+          for (const [k, ts] of this.recentPaths.entries()) {
+            if (now - ts > 5000) this.recentPaths.delete(k);
+          }
+          while (this.recentPaths.size > 2000) {
+            const oldestKey = this.recentPaths.keys().next().value;
+            if (oldestKey === undefined) break;
+            this.recentPaths.delete(oldestKey);
+          }
+        }
 
         const exists = fs.existsSync(fullPath);
         const action = !exists ? 'file_delete' : eventType === 'rename' ? 'file_write' : 'file_modify';

@@ -69,7 +69,11 @@ export class ProcessWatcherCollector {
 
       const name = String(p.name || '');
       const cmdLine = String(p.cmdLine || name);
-      if (cmdLine.includes('Win32_Process') || cmdLine.includes('Get-CimInstance Win32_Process')) {
+      if (
+        p.ppid === process.pid &&
+        /^powershell(?:\.exe)?$/i.test(name) &&
+        cmdLine.includes('Get-CimInstance Win32_Process')
+      ) {
         continue;
       }
       if (!INTERESTING_PROC_RE.test(name)) continue;

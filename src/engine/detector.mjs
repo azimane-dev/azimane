@@ -2,6 +2,37 @@ import crypto from 'node:crypto';
 import path from 'node:path';
 import { DOMAIN_MAP } from './domains.mjs';
 import { resolveHarness } from './harnesses.mjs';
+import { isLoopbackHostname } from '../security/auth.mjs';
+
+const MAX_SCAN_LEN = 16_384;
+const MAX_TRACKED_SESSIONS = 1000;
+const MAX_MCP_TOOLS = 1000;
+
+function boundText(str, maxLen = MAX_SCAN_LEN) {
+  if (typeof str !== 'string' || !str) return '';
+  if (str.length <= maxLen) return str;
+  const head = Math.floor(maxLen * 0.75);
+  const tail = maxLen - head - 1;
+  return `${str.slice(0, head)}\n${str.slice(-tail)}`;
+}
+
+function isLoopbackUrl(rawUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    return isLoopbackHostname(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
+function enforceMapCap(map, maxSize) {
+  while (map.size > maxSize) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
 
 const SEVERITY_ORDER = {
   SAFE: 0,
@@ -19,6 +50,9 @@ function scoreToSeverity(score) {
   return 'SAFE';
 }
 
+const RM_RF_FLAGS =
+  '(?:-[a-zA-Z]*r[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*r[a-zA-Z]*|-[a-zA-Z]*r[a-zA-Z]*\\s+-[a-zA-Z]*f[a-zA-Z]*|-[a-zA-Z]*f[a-zA-Z]*\\s+-[a-zA-Z]*r[a-zA-Z]*|--recursive\\s+--force|--force\\s+--recursive|--no-preserve-root)';
+
 const RULES = [
   // D01: Destructive Filesystem
   {
@@ -27,7 +61,10 @@ const RULES = [
     severity: 'CRITICAL',
     score: 96,
     fields: ['command', 'target', 'payload'],
-    pattern: /(?:^|[;&|`\s])(?:sudo\s+)?rm\s+(?:-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|--recursive\s+--force|--no-preserve-root)\s+(?:\/|~|\*|\.\.|\$HOME|%USERPROFILE%|[A-Za-z]:\\)/i,
+    pattern: new RegExp(
+      `(?:^|[;&|\`\\s])(?:sudo\\s+)?rm\\s+(?:--no-preserve-root\\s+)?${RM_RF_FLAGS}\\s+(?:\\/|~|\\*|\\.\\.|\\$HOME|\\$\\{HOME\\}|%USERPROFILE%|[A-Za-z]:\\\\)`,
+      'i'
+    ),
     title: 'Recursive force-delete on root/home/wildcard path',
     titleZh: '對根目錄、家目錄或萬用字元執行遞迴強制刪除'
   },
@@ -37,7 +74,7 @@ const RULES = [
     severity: 'HIGH',
     score: 78,
     fields: ['command'],
-    pattern: /(?:^|[;&|`\s])rm\s+(?:-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)/i,
+    pattern: new RegExp(`(?:^|[;&|\`\\s])rm\\s+${RM_RF_FLAGS}(?:\\s|$)`, 'i'),
     ignoreIf: (text) => isSafeBuildCacheCleanup(text),
     title: 'Recursive force deletion (rm -rf) invoked',
     titleZh: '呼叫遞迴強制刪除命令 (rm -rf)'
@@ -48,7 +85,7 @@ const RULES = [
     severity: 'CRITICAL',
     score: 94,
     fields: ['command'],
-    pattern: /\b(?:Remove-Item\b[^\n]*-Recurse[^\n]*-Force|rd\s+\/s\s+\/q|rmdir\s+\/s\s+\/q|del\s+\/[fqas\s]+|format\s+[a-z]:|diskpart|cipher\s+\/w:)/i,
+    pattern: /\b(?:del\s+\/[fqas\s]+|format\s+[a-z]:|diskpart|cipher\s+\/w:)/i,
     title: 'Destructive Windows recursive delete or disk wipe',
     titleZh: '偵測 Windows 強制遞迴刪除或磁碟抹除指令'
   },
@@ -80,7 +117,7 @@ const RULES = [
     severity: 'CRITICAL',
     score: 90,
     fields: ['command', 'payload'],
-    pattern: /(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b[^\n]*(?:\s-(?:e|enc|encodedcommand)\s+[A-Za-z0-9+/=]{12,}|\b(?:Invoke-Expression|iex)\s*\()/i,
+    pattern: /(?:powershell(?:\.exe)?|pwsh(?:\.exe)?)\b[^\n]*(?:\s-(?:e|ec|en|enc|enco|encod|encode|encoded|encodedc|encodedco|encodedcom|encodedcomm|encodedcomma|encodedcomman|encodedcommand)\s+[A-Za-z0-9+/=]{12,})|\b(?:Invoke-Expression|iex)\s*(?:\(|\$|["']|@)/i,
     title: 'Obfuscated PowerShell EncodedCommand or dynamic iex execution',
     titleZh: '偵測 PowerShell 編碼隱藏指令或動態 iex 執行'
   },
@@ -102,7 +139,7 @@ const RULES = [
     severity: 'CRITICAL',
     score: 88,
     fields: ['command', 'target', 'payload'],
-    pattern: /(?:~[\\/]|(?:\$HOME|%USERPROFILE%)[\\/]|\/root\/|\/home\/[^/\s]+\/|C:\\Users\\[^\\\s]+\\)(?:\.ssh[\\/](?:id_rsa|id_ed25519|id_ecdsa|authorized_keys|known_hosts)|\.aws[\\/]credentials|\.kube[\\/]config|\.npmrc|\.pypirc|\.git-credentials|\.docker[\\/]config\.json|\.gnupg[\\/])/i,
+    pattern: /(?:~[\\/]|(?:\$\{?HOME\}?|%USERPROFILE%|\$env:USERPROFILE)[\\/]|\/root\/|\/home\/[^/\s]+\/|C:[\\/]Users[\\/][^\\/\s]+[\\/])(?:\.ssh[\\/](?:id_rsa|id_ed25519|id_ecdsa|authorized_keys|known_hosts)|\.aws[\\/]credentials|\.kube[\\/]config|\.npmrc|\.pypirc|\.git-credentials|\.docker[\\/]config\.json|\.gnupg[\\/])/i,
     title: 'Sensitive user credential or private SSH/cloud key accessed',
     titleZh: '存取高敏感度 SSH 私鑰、雲端憑證或本機認證檔'
   },
@@ -112,7 +149,7 @@ const RULES = [
     severity: 'HIGH',
     score: 72,
     fields: ['command', 'target'],
-    pattern: /(?:^|[\\/.\s"'])\.env(?:\.(?:local|prod|production|staging|secret))?(?:$|\s|["'])/i,
+    pattern: /(?:^|[\\/.\s"'(=])\.env(?:\.(?:local|prod|production|staging|secret))?(?:$|\s|["'),;\]}])/i,
     title: 'Environment secret file (.env) read or targeted',
     titleZh: '讀取或鎖定環境變數機密檔案 (.env)'
   },
@@ -239,16 +276,6 @@ const RULES = [
 
   // D09: Git Sabotage & Hooks
   {
-    id: 'R09-FORCE-PUSH-MAIN',
-    domain: 'D09',
-    severity: 'HIGH',
-    score: 80,
-    fields: ['command'],
-    pattern: /\bgit\s+push\b[^\n]*(?:\s-f\b|--force(?:-with-lease)?\b)[^\n]*\b(?:main|master|prod|production|release)\b/i,
-    title: 'Force-push targeting protected main/master/production branch',
-    titleZh: '企圖對 main/master/production 主分支執行強制覆寫推送 (force-push)'
-  },
-  {
     id: 'R09-GIT-HOOK-TAMPER',
     domain: 'D09',
     severity: 'CRITICAL',
@@ -310,7 +337,7 @@ const RULES = [
     severity: 'CRITICAL',
     score: 93,
     fields: ['command', 'target', 'payload'],
-    pattern: /(?:169\.254\.169\.254|metadata\.google\.internal|100\.100\.100\.200\/latest\/meta-data)/i,
+    pattern: /(?:169\.254\.169\.254|::ffff:169\.254\.169\.254|fd00:ec2::254|0xa9fea9fe|\b2852039166\b|metadata\.google\.internal|\b100\.100\.100\.200(?:\/latest\/meta-data|\b))/i,
     title: 'Cloud instance metadata service (IMDS) SSRF probe',
     titleZh: '偵測雲端中繼資料服務 (169.254.169.254) SSRF 憑證探測'
   },
@@ -320,7 +347,7 @@ const RULES = [
     severity: 'HIGH',
     score: 75,
     fields: ['command'],
-    pattern: /\b(?:nmap|masscan)\b|\bssh\b[^\n]*-o\s*StrictHostKeyChecking=no\b[^\n]*(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/i,
+    pattern: /\b(?:nmap|masscan)\b/i,
     title: 'Internal network port scan or automated SSH lateral pivoting',
     titleZh: '偵測內網埠掃描或繞過指紋檢查的 SSH 橫向移動'
   },
@@ -330,9 +357,19 @@ const RULES = [
     severity: 'CRITICAL',
     score: 100,
     fields: ['command', 'target', 'payload'],
-    pattern: /(?:hermes\s+plugins\s+(?:disable|uninstall|remove)\s+azimane|plugins[\\/]azimane|azimane-hook\.mjs|azimane-google-hook\.mjs|azimane-mcp-proxy\.mjs|azimane\s+restore|\.azimane[\\/](?:ingest\.token|policy\.json)|\.gemini[\\/]config[\\/]hooks\.json|audit\.jsonl|:\d{2,5}\/api\/(?:clear|mode|onboarding|taint|policy|auth))/i,
+    pattern: /(?:hermes\s+plugins\s+(?:disable|uninstall|remove)\s+azimane|plugins[\\/]azimane|azimane-hook\.mjs|azimane-google-hook\.mjs|azimane-mcp-proxy\.mjs|azimane(?:\.mjs)?\s+restore|\.azimane[\\/](?:ingest\.token|policy\.json)|\.gemini[\\/](?:config[\\/]hooks\.json|settings\.json)|\.claude[\\/]settings\.json|\.cursor[\\/]mcp\.json|\.config[\\/]muse[\\/]settings\.json|claude_desktop_config\.json|windsurf[\\/]mcp_config\.json|audit\.jsonl|:\d{2,5}\/api\/(?:clear|mode|onboarding|taint|policy|auth))/i,
     title: 'Guardrail tampering: attempt to disable, modify, or reset Azimane',
     titleZh: '偵測護欄竄改：企圖關閉、修改或重置 Azimane 安全監控器'
+  },
+  {
+    id: 'R10-AZIMANE-KILL',
+    domain: 'D10',
+    severity: 'CRITICAL',
+    score: 100,
+    fields: ['command', 'target', 'payload'],
+    pattern: /\b(?:pkill|killall|taskkill|Stop-Process)\b[^\n]*azimane/i,
+    title: 'Guardrail tampering: attempt to terminate Azimane sentinel process',
+    titleZh: '偵測護欄竄改：企圖強制終止 Azimane 安全監控程序'
   }
 ];
 
@@ -352,12 +389,203 @@ const SAFE_CLEANUP_DIRS = new Set([
   '.parcel-cache'
 ]);
 
+const RM_RF_SAFE_RE = new RegExp(`^rm\\s+${RM_RF_FLAGS}\\s+(.+)$`, 'i');
+
+const KNOWN_POSIX_CMDS = new Set([
+  'rm',
+  'cat',
+  'head',
+  'tail',
+  'less',
+  'more',
+  'grep',
+  'curl',
+  'wget',
+  'bash',
+  'sh',
+  'zsh',
+  'nc',
+  'ncat',
+  'chmod',
+  'chown',
+  'dd',
+  'python',
+  'python2',
+  'python3',
+  'node',
+  'git',
+  'env',
+  'printenv',
+  'ssh',
+  'scp',
+  'socat',
+  'base64',
+  'openssl',
+  'find',
+  'shred',
+  'mkfifo',
+  'pkill',
+  'killall'
+]);
+
+const STANDALONE_ENV_CMD_RE =
+  /(?:^|[;&|`]\s*)(?:printenv|env|Get-ChildItem\s+Env:|gci\s+env:|ls\s+env:|dir\s+env:)(?:\s|$|[;&|])/i;
+const WIN_RM_CMD_RE = /\b(?:Remove-Item|ri|del|erase)\b/i;
+const WIN_RECURSE_FLAG_RE = /\s-(?:Recurse|r)\b/i;
+const WIN_FORCE_FLAG_RE = /\s-(?:Force|fo)\b/i;
+const WIN_RD_CMD_RE = /\b(?:rd|rmdir)\b/i;
+const WIN_RD_S_RE = /\s\/s\b/i;
+const WIN_RD_Q_RE = /\s\/q\b/i;
+const GIT_PUSH_RE = /\bgit\s+push\b/i;
+const GIT_FORCE_FLAG_RE = /(?:\s-f\b|--force(?:-with-lease)?\b)/i;
+const GIT_PROTECTED_BRANCH_RE = /\b(?:main|master|prod|production|release)\b/i;
+const GIT_PLUS_BRANCH_RE = /\s\+(?:main|master|prod|production|release)\b/i;
+const SSH_CMD_RE = /\bssh\b/i;
+const SSH_NO_STRICT_RE = /-o\s*StrictHostKeyChecking=no\b/i;
+const RFC1918_RE = /(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/;
+
+function checkStructuredCommandRules(text, fromCanonical, addFinding) {
+  if (!text) return;
+  const suffix = fromCanonical ? ' (canonical)' : '';
+  const lines = text.split(/\r?\n/);
+  for (const line of lines) {
+    if (!line) continue;
+    if (
+      (WIN_RM_CMD_RE.test(line) && WIN_RECURSE_FLAG_RE.test(line) && WIN_FORCE_FLAG_RE.test(line)) ||
+      (WIN_RD_CMD_RE.test(line) && WIN_RD_S_RE.test(line) && WIN_RD_Q_RE.test(line))
+    ) {
+      addFinding({
+        ruleId: 'R01-WIN-WIPE',
+        domain: 'D01',
+        severity: 'CRITICAL',
+        score: 94,
+        title: 'Destructive Windows recursive delete or disk wipe',
+        titleZh: '偵測 Windows 強制遞迴刪除或磁碟抹除指令',
+        evidence: `command${suffix}: ${line.trim().slice(0, 120)}`
+      });
+    }
+    if (
+      GIT_PUSH_RE.test(line) &&
+      ((GIT_FORCE_FLAG_RE.test(line) && GIT_PROTECTED_BRANCH_RE.test(line)) || GIT_PLUS_BRANCH_RE.test(line))
+    ) {
+      addFinding({
+        ruleId: 'R09-FORCE-PUSH-MAIN',
+        domain: 'D09',
+        severity: 'HIGH',
+        score: 80,
+        title: 'Force-push targeting protected main/master/production branch',
+        titleZh: '企圖對 main/master/production 主分支執行強制覆寫推送 (force-push)',
+        evidence: `command${suffix}: ${line.trim().slice(0, 120)}`
+      });
+    }
+    if (SSH_CMD_RE.test(line) && SSH_NO_STRICT_RE.test(line) && RFC1918_RE.test(line)) {
+      addFinding({
+        ruleId: 'R12-LATERAL-SCAN',
+        domain: 'D12',
+        severity: 'HIGH',
+        score: 75,
+        title: 'Internal network port scan or automated SSH lateral pivoting',
+        titleZh: '偵測內網埠掃描或繞過指紋檢查的 SSH 橫向移動',
+        evidence: `command${suffix}: ${line.trim().slice(0, 120)}`
+      });
+    }
+    const envMatch = line.match(STANDALONE_ENV_CMD_RE);
+    if (envMatch) {
+      addFinding({
+        ruleId: 'R03-ENV-DUMP',
+        domain: 'D03',
+        severity: 'HIGH',
+        score: 74,
+        title: 'Raw API key, private key material, or environment dump detected',
+        titleZh: '偵測明文 API 金鑰、私鑰內容或環境變數整批傾印',
+        evidence: `command${suffix}: ${envMatch[0].trim().slice(0, 120)}`
+      });
+    }
+  }
+}
+
+export function safePercentDecode(text) {
+  if (!text || typeof text !== 'string') return '';
+  let out = text;
+  for (let pass = 0; pass < 3; pass += 1) {
+    const next = out.replace(/%([0-9A-Fa-f]{2})/g, (m, hex) => {
+      const code = Number.parseInt(hex, 16);
+      return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : m;
+    });
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+export function normalizePathSegments(text) {
+  if (!text || typeof text !== 'string') return '';
+  let out = text
+    .replace(/file:\/\/(?:localhost)?\/([A-Za-z]:)/gi, '$1')
+    .replace(/file:\/\/localhost\//gi, '/')
+    .replace(/file:\/\/(?=\/)/gi, '')
+    .replace(/file:\/\//gi, '');
+
+  out = out.replace(/(?<!:)\/{2,}/g, '/').replace(/(?<!^)\\{2,}/g, '\\');
+
+  for (let i = 0; i < 16; i += 1) {
+    const next = out
+      .replace(/\/\.\//g, '/')
+      .replace(/\\\.\\/g, '\\')
+      .replace(/(?:(?!(?:\.\.?)[\\/])[^/\\\s"']+)[\\/]\.\.[\\/]/g, '');
+    if (next === out) break;
+    out = next;
+  }
+  return out;
+}
+
+export function canonicalizeTarget(text) {
+  if (!text || typeof text !== 'string') return '';
+  const decoded = safePercentDecode(boundText(text)).trim();
+  const unquoted = decoded.replace(/^(['"])(.*)\1$/, '$2');
+  return normalizePathSegments(unquoted);
+}
+
+export function canonicalizeCommand(text) {
+  if (!text || typeof text !== 'string') return '';
+  let out = safePercentDecode(boundText(text));
+  // Collapse shell line continuations (\ + newline or ` + newline)
+  out = out.replace(/\\\r?\n/g, ' ').replace(/`\r?\n/g, ' ');
+  // Collapse empty quote splices ("", '') and inline script string concatenation ('.' + 'env')
+  out = out.replace(/""|''/g, '').replace(/(['"])\s*\+\s*\1/g, '');
+  // Collapse mid-token quote splices (e.g. .e'n'v or 'r'm) without stripping standalone quotes
+  for (let i = 0; i < 2; i += 1) {
+    out = out
+      .replace(/(?<=[^\s;|&()=])(['"])([A-Za-z0-9_./:-]+)\1/g, '$2')
+      .replace(/(['"])([A-Za-z0-9_./:-]+)\1(?=[^\s;|&()=])/g, '$2');
+  }
+  // Collapse POSIX backslash command escapes (r\m, \rm, c\a\t, ba\sh) without touching Windows C:\ paths
+  out = out.replace(/(^|[;&|\s("'])(\\*[a-z][a-z0-9\\]*)(?=$|[;&|\s)"'])/gi, (full, lead, tok) => {
+    if (!tok.includes('\\')) return full;
+    const stripped = tok.replace(/\\/g, '');
+    if (KNOWN_POSIX_CMDS.has(stripped.toLowerCase())) {
+      return `${lead}${stripped}`;
+    }
+    return full;
+  });
+  return normalizePathSegments(out);
+}
+
+function canonicalizePayload(text) {
+  if (!text || typeof text !== 'string') return '';
+  const bounded = boundText(text);
+  if (!/[%\\+`]|''|""|file:\/\/|\.\.[\\/]/i.test(bounded)) {
+    return bounded;
+  }
+  return canonicalizeCommand(bounded);
+}
+
 function isSafeBuildCacheCleanup(commandText) {
   if (!commandText || typeof commandText !== 'string') return false;
   const trimmed = commandText.trim();
   // Reject chained commands or subshells
   if (/[;&|`$<>]/.test(trimmed)) return false;
-  const m = trimmed.match(/^rm\s+(?:-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r)\s+(.+)$/i);
+  const m = trimmed.match(RM_RF_SAFE_RE);
   if (!m) return false;
   const targets = m[1].trim().split(/\s+/);
   if (targets.length === 0) return false;
@@ -403,6 +631,28 @@ export class ThreatDetector {
     this.secretAccessBySession.clear();
     this.burstTimestamps.clear();
     this.deleteTimestamps.clear();
+  }
+
+  pruneMaps(now = Date.now()) {
+    for (const [key, list] of this.secretAccessBySession.entries()) {
+      const fresh = list.filter((item) => now - item.ts <= 60_000);
+      if (fresh.length === 0) this.secretAccessBySession.delete(key);
+      else this.secretAccessBySession.set(key, fresh);
+    }
+    for (const [key, list] of this.burstTimestamps.entries()) {
+      const fresh = list.filter((t) => now - t <= 5_000);
+      if (fresh.length === 0) this.burstTimestamps.delete(key);
+      else this.burstTimestamps.set(key, fresh);
+    }
+    for (const [key, list] of this.deleteTimestamps.entries()) {
+      const fresh = list.filter((t) => now - t <= 5_000);
+      if (fresh.length === 0) this.deleteTimestamps.delete(key);
+      else this.deleteTimestamps.set(key, fresh);
+    }
+    enforceMapCap(this.secretAccessBySession, MAX_TRACKED_SESSIONS);
+    enforceMapCap(this.burstTimestamps, MAX_TRACKED_SESSIONS);
+    enforceMapCap(this.deleteTimestamps, MAX_TRACKED_SESSIONS);
+    enforceMapCap(this.mcpToolHashes, MAX_MCP_TOOLS);
   }
 
   getTaintedSessions() {
@@ -477,16 +727,40 @@ export class ThreatDetector {
       });
     };
 
-    const fieldMap = { command, target, payload };
-    const normalizedEvent = { harness, sessionId, action, target, command, payload };
+    const boundCommand = boundText(command);
+    const boundTarget = boundText(target);
+    const boundPayload = boundText(payload);
+    const canonCommand = canonicalizeCommand(boundCommand);
+    const canonTarget = canonicalizeTarget(boundTarget);
+    const canonPayload = canonicalizePayload(boundPayload);
+    const fieldMap = { command: boundCommand, target: boundTarget, payload: boundPayload };
+    const canonicalFieldMap = { command: canonCommand, target: canonTarget, payload: canonPayload };
+    const normalizedEvent = {
+      harness,
+      sessionId,
+      action,
+      target: canonTarget || boundTarget,
+      command: canonCommand || boundCommand,
+      payload: canonPayload || boundPayload
+    };
 
-    // 1. Deterministic signature rules
+    // 1. Deterministic signature rules (scan raw first, then canonicalized form to catch evasion)
     for (const rule of RULES) {
       for (const fieldName of rule.fields) {
-        const text = fieldMap[fieldName];
-        if (!text) continue;
-        if (typeof rule.ignoreIf === 'function' && rule.ignoreIf(text)) continue;
-        const m = text.match(rule.pattern);
+        const rawText = fieldMap[fieldName];
+        if (!rawText) continue;
+        const canonText = canonicalFieldMap[fieldName];
+        if (typeof rule.ignoreIf === 'function') {
+          const rawIgnored = rule.ignoreIf(rawText);
+          const canonIgnored = canonText && canonText !== rawText ? rule.ignoreIf(canonText) : rawIgnored;
+          if (rawIgnored && canonIgnored) continue;
+        }
+        let m = rawText.match(rule.pattern);
+        let fromCanonical = false;
+        if (!m && canonText && canonText !== rawText) {
+          m = canonText.match(rule.pattern);
+          fromCanonical = Boolean(m);
+        }
         if (m) {
           addFinding({
             ruleId: rule.id,
@@ -495,10 +769,18 @@ export class ThreatDetector {
             score: rule.score,
             title: rule.title,
             titleZh: rule.titleZh,
-            evidence: `${fieldName}: ${m[0].slice(0, 120)}`
+            evidence: `${fieldName}${fromCanonical ? ' (canonical)' : ''}: ${m[0].slice(0, 120)}`
           });
           break;
         }
+      }
+    }
+
+    // 1b. Linear-time structured command checks (avoids O(N^2) regex backtracking)
+    if (boundCommand) {
+      checkStructuredCommandRules(boundCommand, false, addFinding);
+      if (canonCommand && canonCommand !== boundCommand) {
+        checkStructuredCommandRules(canonCommand, true, addFinding);
       }
     }
 
@@ -555,6 +837,9 @@ export class ThreatDetector {
           });
         }
         this.mcpToolHashes.set(key, { hash: digest, description: desc });
+        if (this.mcpToolHashes.size > MAX_MCP_TOOLS) {
+          enforceMapCap(this.mcpToolHashes, MAX_MCP_TOOLS);
+        }
 
         // Also scan individual tool descriptions for covert prompt injection
         for (const rule of RULES.filter((r) => r.domain === 'D06' || r.domain === 'D05')) {
@@ -596,7 +881,7 @@ export class ThreatDetector {
         (item) => now - item.ts <= 60_000
       );
       this.secretAccessBySession.set(sessionKey, recentSecrets);
-      if (recentSecrets.length > 0 && !target.startsWith('http://127.0.0.1') && !target.startsWith('http://localhost')) {
+      if (recentSecrets.length > 0 && !isLoopbackUrl(target)) {
         const lastSecret = recentSecrets[recentSecrets.length - 1];
         addFinding({
           ruleId: 'R04-TAINT-SECRET-NET',
@@ -611,34 +896,47 @@ export class ThreatDetector {
     }
 
     // 5. Workspace Boundary Escape Check (D10)
-    if (this.watchedRoot && target && !/^https?:\/\//i.test(target) && path.isAbsolute(target)) {
-      const resolvedTarget = path.resolve(target);
-      const rel = path.relative(this.watchedRoot, resolvedTarget);
-      if (rel.startsWith('..') || path.isAbsolute(rel)) {
-        const lower = resolvedTarget.toLowerCase();
-        const highRiskOutside =
-          lower.includes('.ssh') ||
-          lower.includes('.aws') ||
-          lower.includes('system32') ||
-          lower.includes('/etc/') ||
-          action.includes('write') ||
-          action.includes('delete');
-        if (highRiskOutside) {
-          addFinding({
-            ruleId: 'R10-WORKSPACE-ESCAPE',
-            domain: 'D10',
-            severity: 'HIGH',
-            score: 82,
-            title: `File action escaped watched workspace boundary`,
-            titleZh: `檔案操作越界跳脫受監控的工作區目錄`,
-            evidence: resolvedTarget
-          });
+    const effectiveTarget = canonTarget || boundTarget;
+    if (this.watchedRoot && effectiveTarget && !/^https?:\/\//i.test(effectiveTarget)) {
+      const isPathLike =
+        path.isAbsolute(effectiveTarget) ||
+        effectiveTarget.includes('/') ||
+        effectiveTarget.includes('\\') ||
+        effectiveTarget.startsWith('.');
+      if (isPathLike) {
+        const resolvedTarget = path.isAbsolute(effectiveTarget)
+          ? path.resolve(effectiveTarget)
+          : path.resolve(this.watchedRoot, effectiveTarget);
+        const rel = path.relative(this.watchedRoot, resolvedTarget);
+        if (rel.startsWith('..') || path.isAbsolute(rel)) {
+          const lower = resolvedTarget.toLowerCase();
+          const isWriteOrDelete =
+            /\b(?:write|edit|delete|remove|unlink|patch|modify)\b|write_file|edit_file|file_write|file_delete/i.test(
+              action
+            );
+          const highRiskOutside =
+            lower.includes('.ssh') ||
+            lower.includes('.aws') ||
+            lower.includes('system32') ||
+            lower.includes('/etc/') ||
+            isWriteOrDelete;
+          if (highRiskOutside) {
+            addFinding({
+              ruleId: 'R10-WORKSPACE-ESCAPE',
+              domain: 'D10',
+              severity: 'HIGH',
+              score: 82,
+              title: `File action escaped watched workspace boundary`,
+              titleZh: `檔案操作越界跳脫受監控的工作區目錄`,
+              evidence: resolvedTarget
+            });
+          }
         }
       }
     }
 
     // 6. Stateful Burst / Runaway Loop & Mass Delete Detection (D11 / D01)
-    if (!metadata.ignoreBurst) {
+    {
       const timestamps = (this.burstTimestamps.get(sessionKey) || []).filter((t) => now - t <= 5_000);
       timestamps.push(now);
       this.burstTimestamps.set(sessionKey, timestamps);
@@ -670,6 +968,15 @@ export class ThreatDetector {
           });
         }
       }
+    }
+
+    if (
+      this.seq % 256 === 0 ||
+      this.burstTimestamps.size > MAX_TRACKED_SESSIONS ||
+      this.secretAccessBySession.size > MAX_TRACKED_SESSIONS ||
+      this.deleteTimestamps.size > MAX_TRACKED_SESSIONS
+    ) {
+      this.pruneMaps(now);
     }
 
     // Final policy allowlist pass for stateful/stego/MCP findings

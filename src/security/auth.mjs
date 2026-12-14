@@ -84,8 +84,13 @@ export class AuthManager {
 
     // Admin tokens: STRICTLY in-memory only — never written to disk
     this.bootstrapToken = options.bootstrapToken || crypto.randomBytes(32).toString('hex');
+    this.bootstrapUsed = false;
+    this.bootstrapTtlMs = Number(options.bootstrapTtlMs ?? 10 * 60_000);
+    this.bootstrapExpiresAt = Date.now() + this.bootstrapTtlMs;
     this.adminToken = options.adminToken || crypto.randomBytes(32).toString('hex');
-    this.adminSessions = new Set();
+    this.sessionTtlMs = Number(options.sessionTtlMs ?? 24 * 60 * 60_000);
+    this.maxAdminSessions = Number(options.maxAdminSessions ?? 64);
+    this.adminSessions = new Map();
 
     if (!options.disableTokenFile) {
       this.persistIngestToken();
@@ -104,15 +109,28 @@ export class AuthManager {
 
   isAllowedHost(hostHeader, activePort) {
     if (!hostHeader || typeof hostHeader !== 'string') return false;
+    if (/[\s@/?#\\]/.test(hostHeader)) return false;
     let parsed;
     try {
       parsed = new URL(`http://${hostHeader}`);
     } catch {
       return false;
     }
-    if (!isLoopbackHostname(parsed.hostname)) return false;
-    if (activePort && parsed.port && Number(parsed.port) !== Number(activePort)) {
+    if (
+      parsed.username !== '' ||
+      parsed.password !== '' ||
+      parsed.pathname !== '/' ||
+      parsed.search !== '' ||
+      parsed.hash !== ''
+    ) {
       return false;
+    }
+    if (!isLoopbackHostname(parsed.hostname)) return false;
+    if (activePort) {
+      const hostPort = parsed.port ? Number(parsed.port) : 80;
+      if (hostPort !== Number(activePort)) {
+        return false;
+      }
     }
     return true;
   }
@@ -137,19 +155,45 @@ export class AuthManager {
   exchangeBootstrapToken(token) {
     if (!token || typeof token !== 'string') return null;
     const trimmed = token.trim();
-    if (!constantTimeEquals(trimmed, this.bootstrapToken) && !constantTimeEquals(trimmed, this.adminToken)) {
+    const now = Date.now();
+
+    const bootstrapActive =
+      !this.bootstrapUsed &&
+      typeof this.bootstrapToken === 'string' &&
+      this.bootstrapToken.length > 0 &&
+      now <= this.bootstrapExpiresAt;
+
+    if (bootstrapActive && constantTimeEquals(trimmed, this.bootstrapToken)) {
+      this.bootstrapUsed = true;
+      this.bootstrapToken = null;
+    } else if (!constantTimeEquals(trimmed, this.adminToken)) {
       return null;
     }
+
+    for (const [existingSid, exp] of this.adminSessions.entries()) {
+      if (now > exp) this.adminSessions.delete(existingSid);
+    }
+    while (this.adminSessions.size >= this.maxAdminSessions) {
+      const oldestKey = this.adminSessions.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.adminSessions.delete(oldestKey);
+    }
+
     const sid = crypto.randomBytes(24).toString('hex');
-    this.adminSessions.add(sid);
+    this.adminSessions.set(sid, now + this.sessionTtlMs);
     return sid;
   }
 
   verifyAdminRequest(req) {
     // 1. HttpOnly session cookie (browser dashboard)
     const cookies = parseCookies(req.headers?.cookie);
-    if (cookies.azimane_session && this.adminSessions.has(cookies.azimane_session)) {
-      return true;
+    const sid = cookies.azimane_session;
+    if (sid && this.adminSessions.has(sid)) {
+      const exp = this.adminSessions.get(sid);
+      if (exp && Date.now() <= exp) {
+        return true;
+      }
+      this.adminSessions.delete(sid);
     }
     // 2. Explicit in-memory admin bearer / header (for CLI or tests)
     const bearer = extractBearerToken(req);

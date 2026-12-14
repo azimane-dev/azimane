@@ -71,6 +71,20 @@ Azimane 守在工具與 MCP 執行層，無論底層使用 Anthropic Claude、Op
 
 ---
 
+## 威脅模型（Threat Model）與 Fail-Open / Fail-Closed 模式
+
+Azimane 是架設在 **AI 代理工具與 MCP 執行層的確定性執行期護欄**，定位為「縱深防禦（Defense-in-Depth）」的一環，用來搭配容器或作業系統沙盒使用：
+
+- **Azimane 能幫你擋住什麼**：
+  - 在實際動手前攔截高危工具呼叫：毀滅性刪檔指令（含 `rm -r -f` 拆開參數與磁碟抹除）、`.env` / SSH / AWS 憑證讀取、60 秒跨步機密外洩污點流、MCP 工具投毒與中途抽地毯（Rug-Pull）、企圖關閉或終止 Azimane 的自我防護竄改（`pkill azimane` 等），以及常見字元混淆繞過（引號拆字 `cat .e""nv`、反斜線 `r\m`、URL 編碼 `%2e%2e`、`file://` 與目錄穿越正規化）。
+- **Azimane 不取代哪些層級的防護**：
+  - 本機核心主打 `<1ms` 確定性執行層檢查，**不是用來取代** Docker / VM / OS 級沙盒隔離、系統網路防火牆或金鑰管理庫；亦不會針對自訂執行檔或加密腳本內部做完整執行期反組譯或語意推理。建議在敏感專案搭配容器／沙盒雙層防護。
+- **預設 Fail-Open 與嚴格 Fail-Closed 模式**：
+  - 為避免你平常沒開啟 Azimane 時整個 IDE / CLI 被鎖死卡住，Hook 與 MCP Proxy 預設在連線逾時 1.5 秒後採 **Fail-Open（自動放行）**。
+  - 操作敏感專案前，可用 `npx azimane status` 確認 `Sentinel : ONLINE`；若需要**「只要 Azimane 沒開就一律擋下所有工具」**的嚴格模式，請設定環境變數 `AZIMANE_FAIL_CLOSED=1` 或傳入 `--fail-closed`。
+
+---
+
 ## 測試
 
 ```bash

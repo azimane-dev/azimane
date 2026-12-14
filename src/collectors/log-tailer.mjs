@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const MAX_READ_BYTES = 1024 * 1024;
+
 /**
  * Tails JSONL agent transcript logs and routes tool calls to the detector.
  */
@@ -36,14 +38,29 @@ export class LogTailerCollector {
       if (stat.size < entry.offset) entry.offset = 0;
       if (stat.size === entry.offset) return;
 
-      const fd = fs.openSync(resolved, 'r');
-      const len = stat.size - entry.offset;
+      const available = stat.size - entry.offset;
+      const len = Math.min(available, MAX_READ_BYTES);
       const buf = Buffer.alloc(len);
-      fs.readSync(fd, buf, 0, len, entry.offset);
-      fs.closeSync(fd);
-      entry.offset = stat.size;
+      let bytesRead = 0;
+      const fd = fs.openSync(resolved, 'r');
+      try {
+        bytesRead = fs.readSync(fd, buf, 0, len, entry.offset);
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (bytesRead <= 0) return;
 
-      const lines = buf.toString('utf8').split(/\r?\n/).filter(Boolean);
+      let text = buf.subarray(0, bytesRead).toString('utf8');
+      const lastNewline = text.lastIndexOf('\n');
+      if (bytesRead < available && lastNewline !== -1) {
+        const consumedBytes = Buffer.byteLength(text.slice(0, lastNewline + 1), 'utf8');
+        text = text.slice(0, lastNewline + 1);
+        entry.offset += consumedBytes;
+      } else {
+        entry.offset += bytesRead;
+      }
+
+      const lines = text.split(/\r?\n/).filter(Boolean);
       for (const line of lines) {
         try {
           const obj = JSON.parse(line);
