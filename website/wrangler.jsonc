@@ -6,5 +6,11 @@
   "assets": {
     "directory": "./static",
     "binding": "ASSETS"
-  }
+  },
+  "kv_namespaces": [
+    {
+      "binding": "WAITLIST_KV",
+      "id": "caee7342e3454c7596065921b227bcdd"
+    }
+  ]
 }
