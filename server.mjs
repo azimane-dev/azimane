@@ -18,7 +18,7 @@ import { AuditLogger } from './src/security/audit-log.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const AZIMANE_VERSION = '0.1.2';
+export const AZIMANE_VERSION = '0.2.0';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -168,8 +168,9 @@ export function createAzimaneServer(options = {}) {
   });
 
   const detector = new ThreatDetector({
-    mode: options.mode || 'ENFORCE',
+    mode: options.mode || 'BALANCED',
     watchedRoot,
+    strictWorkspace: Boolean(options.strictWorkspace),
     policyStore
   });
 
@@ -249,6 +250,7 @@ export function createAzimaneServer(options = {}) {
       startedAt: state.startedAt,
       mode: detector.mode,
       watchedRoot: detector.watchedRoot,
+      strictWorkspace: detector.strictWorkspace,
       kpi: buildKpi(),
       domains: DOMAINS,
       domainStats: state.domainStats,
@@ -644,6 +646,7 @@ export function createAzimaneServer(options = {}) {
           severity: evt.severity,
           domains: evt.domains,
           findings: evt.findings,
+          guidance: evt.guidance || '',
           event: evt
         });
         return;
@@ -658,6 +661,7 @@ export function createAzimaneServer(options = {}) {
           ok: true,
           verdict: evt.verdict,
           allowed: evt.verdict !== 'BLOCK',
+          guidance: evt.guidance || '',
           event: evt
         });
         return;
@@ -755,6 +759,7 @@ export function createAzimaneServer(options = {}) {
         if (!requireAdmin()) return;
         const body = await readBody(req);
         if (body.mode) detector.setMode(body.mode);
+        if (typeof body.strictWorkspace === 'boolean') detector.setStrictWorkspace(body.strictWorkspace);
         if (body.watchedRoot) {
           detector.setWatchedRoot(body.watchedRoot);
           if (fsWatcher.enabled) fsWatcher.start(body.watchedRoot);

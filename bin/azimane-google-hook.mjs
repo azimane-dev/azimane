@@ -125,7 +125,8 @@ async function main() {
       const evt = result.event || {};
       const domains = Array.isArray(evt.domains) ? evt.domains.join(',') : '';
       const summary = evt.summary || 'Dangerous tool action intercepted';
-      denyExit(`[AZIMANE BLOCKED] (${domains} | risk=${evt.riskScore ?? 100}) ${summary}`);
+      const guidance = result.guidance || evt.guidance || '';
+      denyExit(`[AZIMANE BLOCKED] (${domains} | risk=${evt.riskScore ?? 100}) ${summary}${guidance ? ` | Next step: ${guidance}` : ''}`);
       return;
     }
 

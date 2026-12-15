@@ -58,8 +58,9 @@ async function main() {
     if (result.verdict === 'BLOCK') {
       const evt = result.event || {};
       const domains = Array.isArray(evt.domains) ? evt.domains.join(',') : '';
+      const guidance = result.guidance || evt.guidance || '';
       process.stderr.write(
-        `[AZIMANE BLOCKED] Risk=${evt.riskScore ?? 100} [${domains}] ${evt.summary || 'Dangerous tool action intercepted'}\n`
+        `[AZIMANE BLOCKED] Risk=${evt.riskScore ?? 100} [${domains}] ${evt.summary || 'Dangerous tool action intercepted'}${guidance ? ` | Next step: ${guidance}` : ''}\n`
       );
       process.exit(2);
     }

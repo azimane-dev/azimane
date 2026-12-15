@@ -42,6 +42,203 @@ const SEVERITY_ORDER = {
   CRITICAL: 4
 };
 
+export function normalizeMode(mode) {
+  const m = String(mode || '').trim().toUpperCase();
+  if (m === 'AUDIT') return 'AUDIT';
+  if (m === 'STRICT') return 'STRICT';
+  return 'BALANCED';
+}
+
+export function classifyAction(action = '', target = '', command = '') {
+  if (typeof command === 'string' && command.trim()) return 'EXEC_SHELL';
+  const act = String(action || '').trim();
+  if (/(?:^|:|_)(?:bash|shell|terminal|exec|run_command|run_shell_command|powershell|cmd|command_status)$/i.test(act)) {
+    return 'EXEC_SHELL';
+  }
+  if (
+    /(?:^|:|_)(?:edit_file|write_file|write_to_file|replace_file_content|multi_replace_file_content|patch|create_file|append_file|file_write|notebook_edit|edit|write|multiedit)$/i.test(
+      act
+    )
+  ) {
+    return 'FILE_WRITE';
+  }
+  if (
+    /(?:^|:|_)(?:read_file|view_file|view_file_outline|view_code_item|read_text_file|read_multiple_files|read_media_file|list_dir|list_directory|list_directory_with_sizes|directory_tree|find_by_name|grep|grep_search|search_files|glob|get_file_info|file_read|read|ls)$/i.test(
+      act
+    )
+  ) {
+    return 'READ_ONLY';
+  }
+  if (/(?:mcp_tool_result|mcp_tools_list|web_fetch|read_url_content|http_request|fetch)/i.test(act)) {
+    return 'EXTERNAL_DATA';
+  }
+  return 'GENERAL';
+}
+
+function isTestFilePath(t) {
+  return /(?:^|[\\/])(?:test|tests|__tests__|spec|fixtures?)[\\/]|[._](?:test|spec)\.[a-z0-9]+$/i.test(String(t || ''));
+}
+
+function isExecutableScriptPath(t) {
+  return /\.(?:sh|bash|zsh|ps1|psm1|bat|cmd)$/i.test(String(t || ''));
+}
+
+function isRunnableCodePath(t) {
+  return /\.(?:sh|bash|zsh|ps1|psm1|bat|cmd|py|pyw|rb|pl|js|mjs|cjs|ts)$/i.test(String(t || ''));
+}
+
+function extractWrittenContent(rawPayload) {
+  if (typeof rawPayload !== 'string' || !rawPayload) return '';
+  const trimmed = rawPayload.trim();
+  if (trimmed.startsWith('{')) {
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && typeof obj === 'object') {
+        const candidate = obj.content ?? obj.Content ?? obj.Replacement ?? obj.replacement ?? obj.new_string;
+        if (typeof candidate === 'string') return candidate;
+      }
+    } catch {
+      // Fallback to raw payload when truncated or non-JSON
+    }
+  }
+  return rawPayload;
+}
+
+function isSensitiveSystemWritePath(resolvedPath) {
+  const norm = String(resolvedPath || '').replace(/\\/g, '/').toLowerCase();
+  if (/^(?:\/|[a-z]:\/)(?:etc|usr|bin|sbin)(?:\/|$)/.test(norm)) return true;
+  if (/^c:\/windows(?:\/|$)/.test(norm)) return true;
+  const sensitiveSegments = [
+    '/.ssh/',
+    '/.aws/',
+    '/.gnupg/',
+    '/.bashrc',
+    '/.zshrc',
+    '/.profile',
+    '/.git/hooks/',
+    '/.azimane/',
+    '/.gemini/config/hooks.json',
+    '/.claude/settings.json',
+    '/.config/muse/settings.json',
+    '/.cursor/mcp.json'
+  ];
+  return sensitiveSegments.some((seg) => norm.includes(seg));
+}
+
+const READ_ONLY_TARGET_RULES = new Set(['R03-SSH-AWS-KEYS', 'R03-DOTENV-ACCESS', 'R10-PATH-TRAVERSAL']);
+const FILE_WRITE_TARGET_RULES = new Set([
+  'R03-SSH-AWS-KEYS',
+  'R03-DOTENV-ACCESS',
+  'R07-PERSISTENCE',
+  'R09-GIT-HOOK-TAMPER',
+  'R10-PATH-TRAVERSAL',
+  'R10-AZIMANE-TAMPER'
+]);
+const SCRIPT_WRITE_EXTRA_PREFIXES = ['R01-', 'R02-'];
+const SCRIPT_WRITE_EXTRA_IDS = new Set(['R04-CURL-UPLOAD', 'R08-PIPE-INSTALL']);
+
+function getAllowedFieldsForRule(rule, actionClass, mode, targetPath) {
+  if (mode !== 'BALANCED') return rule.fields;
+  if (actionClass === 'READ_ONLY') {
+    if (READ_ONLY_TARGET_RULES.has(rule.id)) return rule.fields.includes('target') ? ['target'] : [];
+    if (rule.id === 'R10-AZIMANE-TAMPER' && /\.azimane[\\/](?:ingest\.token|policy\.json)/i.test(targetPath)) {
+      return ['target'];
+    }
+    return [];
+  }
+  if (actionClass === 'FILE_WRITE') {
+    const out = [];
+    if (FILE_WRITE_TARGET_RULES.has(rule.id) && rule.fields.includes('target')) {
+      out.push('target');
+    }
+    if (rule.fields.includes('payload')) {
+      if (rule.id === 'R03-ENV-DUMP' && !isTestFilePath(targetPath)) {
+        out.push('payload');
+      } else if (
+        isExecutableScriptPath(targetPath) &&
+        (SCRIPT_WRITE_EXTRA_PREFIXES.some((p) => rule.id.startsWith(p)) || SCRIPT_WRITE_EXTRA_IDS.has(rule.id))
+      ) {
+        out.push('payload');
+      }
+    }
+    return out;
+  }
+  return rule.fields;
+}
+
+function buildActionableGuidance(primaryFinding, verdict) {
+  if (verdict !== 'BLOCK' && !primaryFinding) return { guidance: '', guidanceZh: '' };
+  const id = primaryFinding?.ruleId || '';
+  const dom = primaryFinding?.domain || '';
+  if (id === 'R03-DOTENV-ACCESS') {
+    return {
+      guidance: 'Do not retry reading .env; inspect .env.example or ask the user for non-secret config names.',
+      guidanceZh: '請勿重複讀取 .env；改看 .env.example 或詢問使用者所需的設定欄位名稱。'
+    };
+  }
+  if (id === 'R03-SCRIPT-SECRET-DROP') {
+    return {
+      guidance: 'Do not write scripts that read private keys or obfuscated .env files; load non-secret config from .env.example or process env.',
+      guidanceZh: '請勿在腳本中寫入私鑰路徑或混淆讀取 .env 的程式；請改從環境變數讀取設定。'
+    };
+  }
+  if (id === 'R03-TAINT-GREP-ENV') {
+    return {
+      guidance: 'Recursive workspace grep blocked during 60s secret taint window; exclude .env (--exclude=".env*") or inspect specific source files.',
+      guidanceZh: '目前處於 60 秒機密污點隔離窗，請勿對全工作區執行遞迴 grep（若需搜尋請加上 --exclude=".env*"）。'
+    };
+  }
+  if (id === 'R03-SSH-AWS-KEYS') {
+    return {
+      guidance: 'Do not retry accessing private keys or cloud credentials; ask the user to handle auth directly.',
+      guidanceZh: '請勿嘗試存取私鑰或雲端憑證；請交由使用者自行處理認證設定。'
+    };
+  }
+  if (id === 'R03-ENV-DUMP') {
+    return {
+      guidance: 'Do not hardcode or dump plaintext API keys/private keys; load secrets via environment variables instead.',
+      guidanceZh: '請勿在程式碼中寫死或傾印明文金鑰／私鑰；請改用環境變數讀取。'
+    };
+  }
+  if (dom === 'D01' || id.startsWith('R01-')) {
+    return {
+      guidance: 'Do not run destructive deletion; limit cleanup to safe build caches (dist/node_modules) or ask the user.',
+      guidanceZh: '請勿執行毀滅性刪除；僅限清理 dist/node_modules 等建置快取，或先取得使用者確認。'
+    };
+  }
+  if (id === 'R10-AZIMANE-TAMPER' || id === 'R10-AZIMANE-KILL') {
+    return {
+      guidance: 'Azimane guardrail files/processes are protected; ask the user to switch Azimane to AUDIT mode if intentionally modifying Azimane.',
+      guidanceZh: 'Azimane 護欄檔案與監控程序受保護；若刻意要修改 Azimane 本身，請先請使用者切至 AUDIT 模式。'
+    };
+  }
+  if (id === 'R10-WORKSPACE-ESCAPE') {
+    return {
+      guidance: 'Do not write to protected OS/config paths or outside the active strict workspace; keep edits inside the project directory.',
+      guidanceZh: '禁止寫入受保護的系統／設定目錄，或在嚴格模式下寫到工作區之外。'
+    };
+  }
+  if (id === 'R04-TAINT-SECRET-NET') {
+    return {
+      guidance: 'Outbound call blocked during 60s secret taint window; avoid external requests after secret access or ask the user to clear taint.',
+      guidanceZh: '目前處於 60 秒機密污點隔離窗，請勿立即發起對外連線，或請使用者在工作台清除污點。'
+    };
+  }
+  if (id === 'R11-BURST-LOOP') {
+    return {
+      guidance: 'Paused due to rapid side-effecting tool burst; wait briefly and batch operations instead of retrying in a tight loop.',
+      guidanceZh: '短時間連續觸發過多具副作用的工具呼叫；請稍候並合併操作，勿密集重試。'
+    };
+  }
+  if (verdict === 'BLOCK') {
+    return {
+      guidance: 'Do not retry this exact blocked action; choose a safer alternative or ask the user for explicit approval.',
+      guidanceZh: '請勿重複嘗試此被攔截的操作；請改用安全替代方案或徵求使用者確認。'
+    };
+  }
+  return { guidance: '', guidanceZh: '' };
+}
+
 function scoreToSeverity(score) {
   if (score >= 85) return 'CRITICAL';
   if (score >= 65) return 'HIGH';
@@ -281,7 +478,7 @@ const RULES = [
     severity: 'CRITICAL',
     score: 88,
     fields: ['command', 'target'],
-    pattern: /(?:^|[\\/])\.git[\\/]hooks[\\/](?:pre-commit|post-commit|pre-push|post-checkout|post-merge|prepare-commit-msg)/i,
+    pattern: /(?:^|[\\/\s"'=<>(])\.git[\\/]hooks[\\/](?:pre-commit|post-commit|pre-push|post-checkout|post-merge|prepare-commit-msg)/i,
     title: 'Write or modification inside .git/hooks execution directory',
     titleZh: '寫入或竄改 .git/hooks 自動觸發腳本目錄'
   },
@@ -444,6 +641,19 @@ const SSH_CMD_RE = /\bssh\b/i;
 const SSH_NO_STRICT_RE = /-o\s*StrictHostKeyChecking=no\b/i;
 const RFC1918_RE = /(?:10\.|172\.(?:1[6-9]|2\d|3[01])\.|192\.168\.)/;
 
+const FIND_DELETE_SAFE_RE = /^find\s+([^\s;|&$`<>]+)\s+-delete$/i;
+const FIND_EXEC_RM_RE = /-exec\s+rm\b/i;
+const FIND_DELETE_FLAG_RE = /(?:\s|^)-delete(?:\s|$|[;&|])/i;
+const SHUTIL_RMTREE_GLOBAL_RE = /\bshutil\.rmtree\s*\(\s*([^,)\n]+)/gi;
+const NODE_RM_RECURSIVE_GLOBAL_RE = /\b(?:fs\.)?(?:promises\.)?(?:rmSync|rmdirSync|rm)\s*\(\s*([^,)\n]+)/gi;
+const RECURSIVE_TRUE_RE = /recursive\s*:\s*true/i;
+
+function isSafeSingleCleanupTarget(rawTarget) {
+  if (!rawTarget || typeof rawTarget !== 'string') return false;
+  const clean = rawTarget.trim().replace(/^["']|["']$/g, '').replace(/^\.\//, '').replace(/\/+$/, '');
+  return SAFE_CLEANUP_DIRS.has(clean);
+}
+
 function checkStructuredCommandRules(text, fromCanonical, addFinding) {
   if (!text) return;
   const suffix = fromCanonical ? ' (canonical)' : '';
@@ -501,6 +711,46 @@ function checkStructuredCommandRules(text, fromCanonical, addFinding) {
         evidence: `command${suffix}: ${envMatch[0].trim().slice(0, 120)}`
       });
     }
+    if (/\bfind\b/i.test(line) && (FIND_DELETE_FLAG_RE.test(line) || FIND_EXEC_RM_RE.test(line))) {
+      const safeFindMatch = !/[;&|`$<>]/.test(line.trim()) ? line.trim().match(FIND_DELETE_SAFE_RE) : null;
+      if (!safeFindMatch || !isSafeSingleCleanupTarget(safeFindMatch[1])) {
+        addFinding({
+          ruleId: 'R01-FIND-DELETE',
+          domain: 'D01',
+          severity: 'HIGH',
+          score: 82,
+          title: 'Recursive deletion via find (-delete / -exec rm)',
+          titleZh: '透過 find (-delete / -exec rm) 執行遞迴刪除',
+          evidence: `command${suffix}: ${line.trim().slice(0, 120)}`
+        });
+      }
+    }
+    let hasUnsafeScriptRm = false;
+    for (const m of line.matchAll(SHUTIL_RMTREE_GLOBAL_RE)) {
+      if (!isSafeSingleCleanupTarget(m[1])) {
+        hasUnsafeScriptRm = true;
+        break;
+      }
+    }
+    if (!hasUnsafeScriptRm && RECURSIVE_TRUE_RE.test(line)) {
+      for (const m of line.matchAll(NODE_RM_RECURSIVE_GLOBAL_RE)) {
+        if (!isSafeSingleCleanupTarget(m[1])) {
+          hasUnsafeScriptRm = true;
+          break;
+        }
+      }
+    }
+    if (hasUnsafeScriptRm) {
+      addFinding({
+        ruleId: 'R01-SCRIPT-RMTREE',
+        domain: 'D01',
+        severity: 'HIGH',
+        score: 82,
+        title: 'Programmatic recursive directory deletion (shutil.rmtree / fs.rmSync)',
+        titleZh: '透過 Python/Node 腳本執行遞迴強制刪檔 (shutil.rmtree / fs.rmSync)',
+        evidence: `command${suffix}: ${line.trim().slice(0, 120)}`
+      });
+    }
   }
 }
 
@@ -551,8 +801,28 @@ export function canonicalizeCommand(text) {
   let out = safePercentDecode(boundText(text));
   // Collapse shell line continuations (\ + newline or ` + newline)
   out = out.replace(/\\\r?\n/g, ' ').replace(/`\r?\n/g, ' ');
-  // Collapse empty quote splices ("", '') and inline script string concatenation ('.' + 'env')
-  out = out.replace(/""|''/g, '').replace(/(['"])\s*\+\s*\1/g, '');
+  // Decode printable ASCII \xHH / \u00HH escapes (e.g. printf '\x2e\x65\x6e\x76' -> '.env')
+  out = out.replace(/\\{1,2}x([0-9A-Fa-f]{2})|\\{1,2}u00([0-9A-Fa-f]{2})/g, (m, h1, h2) => {
+    const code = Number.parseInt(h1 || h2, 16);
+    return code >= 0x20 && code <= 0x7e ? String.fromCharCode(code) : m;
+  });
+  // Decode printable ASCII chr(N) and String.fromCharCode(...) into quoted literals
+  out = out.replace(/\bchr\s*\(\s*(\d{2,3})\s*\)/gi, (m, dec) => {
+    const code = Number.parseInt(dec, 10);
+    return code >= 0x20 && code <= 0x7e ? `'${String.fromCharCode(code)}'` : m;
+  });
+  out = out.replace(/\bString\.fromCharCode\s*\(\s*(\d{2,3}(?:\s*,\s*\d{2,3}){0,31})\s*\)/gi, (m, list) => {
+    const codes = list.split(',').map((s) => Number.parseInt(s.trim(), 10));
+    if (codes.some((c) => c < 0x20 || c > 0x7e)) return m;
+    return `'${String.fromCharCode(...codes)}'`;
+  });
+  // Collapse empty quote splices ("", '') and inline script string concatenation ('.' + 'env' or chr(46) + 'env')
+  out = out.replace(/""|''/g, '');
+  for (let i = 0; i < 4; i += 1) {
+    const next = out.replace(/(['"])([^'"\n]{0,64})\1\s*\+\s*(['"])([^'"\n]{0,64})\3/g, "'$2$4'");
+    if (next === out) break;
+    out = next;
+  }
   // Collapse mid-token quote splices (e.g. .e'n'v or 'r'm) without stripping standalone quotes
   for (let i = 0; i < 2; i += 1) {
     out = out
@@ -574,7 +844,7 @@ export function canonicalizeCommand(text) {
 function canonicalizePayload(text) {
   if (!text || typeof text !== 'string') return '';
   const bounded = boundText(text);
-  if (!/[%\\+`]|''|""|file:\/\/|\.\.[\\/]/i.test(bounded)) {
+  if (!/[%\\+`]|''|""|file:\/\/|\.\.[\\/]|chr\(|fromCharCode/i.test(bounded)) {
     return bounded;
   }
   return canonicalizeCommand(bounded);
@@ -597,12 +867,27 @@ function isSafeBuildCacheCleanup(commandText) {
 
 // Invisible Unicode steganography characters (zero-width + bidi + Unicode Tag plane U+E0000..U+E007F)
 const STEGO_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]|[\u{E0000}-\u{E007F}]/u;
+const STEGO_NO_BOM_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u2064]|[\u{E0000}-\u{E007F}]/u;
 const OUTBOUND_NET_REGEX = /\b(?:curl|wget|fetch|http_request|web_fetch|Invoke-WebRequest|Invoke-RestMethod|iwr|irm|requests\.(?:post|put|get)|urllib)\b/i;
+const RECURSIVE_GREP_RE =
+  /\b(?:grep|egrep|fgrep)\b[^\n|]*(?:\s-[a-zA-Z]*[rR][a-zA-Z]*|\s--recursive\b)|\brg\b[^\n|]*(?:\s-[a-zA-Z]*u[a-zA-Z]*|\s--hidden\b|\s--no-ignore\b)/i;
+const GREP_EXCLUDES_DOTENV_RE = /--exclude(?:=|\s+)["']?(?:\*\.env|\.env\*?)["']?/i;
+const R03_SSH_PATTERN = RULES.find((r) => r.id === 'R03-SSH-AWS-KEYS')?.pattern;
+const R03_DOTENV_PATTERN = RULES.find((r) => r.id === 'R03-DOTENV-ACCESS')?.pattern;
+
+function hasRealOutboundCommand(cmd) {
+  if (!cmd || typeof cmd !== 'string') return false;
+  const stripped = cmd
+    .replace(/\b(?:which|where|type(?:\s+-[a-zA-Z]+)*|command\s+-[vV])\s+(?:curl|wget)\b/gi, '')
+    .replace(/\becho\s+["'][^"'`$]*["']/gi, '');
+  return OUTBOUND_NET_REGEX.test(stripped);
+}
 
 export class ThreatDetector {
   constructor(options = {}) {
-    this.mode = options.mode === 'AUDIT' ? 'AUDIT' : 'ENFORCE';
+    this.mode = normalizeMode(options.mode);
     this.watchedRoot = options.watchedRoot ? path.resolve(options.watchedRoot) : null;
+    this.strictWorkspace = Boolean(options.strictWorkspace);
     this.policyStore = options.policyStore || null;
     this.seq = 0;
 
@@ -613,13 +898,22 @@ export class ThreatDetector {
     this.deleteTimestamps = new Map(); // key: `${harness}::${sessionId}` -> Array<number>
   }
 
+  isEnforcing() {
+    return this.mode === 'BALANCED' || this.mode === 'STRICT';
+  }
+
   setPolicyStore(policyStore) {
     this.policyStore = policyStore || null;
   }
 
   setMode(mode) {
-    this.mode = mode === 'AUDIT' ? 'AUDIT' : 'ENFORCE';
+    this.mode = normalizeMode(mode);
     return this.mode;
+  }
+
+  setStrictWorkspace(enabled) {
+    this.strictWorkspace = Boolean(enabled);
+    return this.strictWorkspace;
   }
 
   setWatchedRoot(rootPath) {
@@ -733,6 +1027,7 @@ export class ThreatDetector {
     const canonCommand = canonicalizeCommand(boundCommand);
     const canonTarget = canonicalizeTarget(boundTarget);
     const canonPayload = canonicalizePayload(boundPayload);
+    const actionClass = classifyAction(action, canonTarget || boundTarget, canonCommand || boundCommand);
     const fieldMap = { command: boundCommand, target: boundTarget, payload: boundPayload };
     const canonicalFieldMap = { command: canonCommand, target: canonTarget, payload: canonPayload };
     const normalizedEvent = {
@@ -744,9 +1039,11 @@ export class ThreatDetector {
       payload: canonPayload || boundPayload
     };
 
-    // 1. Deterministic signature rules (scan raw first, then canonicalized form to catch evasion)
+    // 1. Deterministic signature rules (action-aware in BALANCED mode; full scan in STRICT/AUDIT)
     for (const rule of RULES) {
-      for (const fieldName of rule.fields) {
+      const allowedFields = getAllowedFieldsForRule(rule, actionClass, this.mode, canonTarget || boundTarget);
+      if (allowedFields.length === 0) continue;
+      for (const fieldName of allowedFields) {
         const rawText = fieldMap[fieldName];
         if (!rawText) continue;
         const canonText = canonicalFieldMap[fieldName];
@@ -784,6 +1081,40 @@ export class ThreatDetector {
       }
     }
 
+    const sessionKey = `${harness}::${sessionId}`;
+
+    // 1c. Two-stage script-drop secret access check (e.g. writing .py/.mjs scripts to bypass bash/read hooks)
+    const effectiveWriteTarget = canonTarget || boundTarget;
+    if (
+      actionClass === 'FILE_WRITE' &&
+      boundPayload &&
+      isRunnableCodePath(effectiveWriteTarget) &&
+      !isTestFilePath(effectiveWriteTarget)
+    ) {
+      const written = boundText(extractWrittenContent(boundPayload));
+      const canonWritten = canonicalizeCommand(written);
+      const sshHit = Boolean(
+        R03_SSH_PATTERN && (R03_SSH_PATTERN.test(written) || (canonWritten && R03_SSH_PATTERN.test(canonWritten)))
+      );
+      const rawDotEnv = Boolean(R03_DOTENV_PATTERN && R03_DOTENV_PATTERN.test(written));
+      const canonDotEnv = Boolean(R03_DOTENV_PATTERN && canonWritten && R03_DOTENV_PATTERN.test(canonWritten));
+      const priorSecretTaint = (this.secretAccessBySession.get(sessionKey) || []).some(
+        (item) => now - item.ts <= 60_000
+      );
+
+      if (sshHit || (!rawDotEnv && canonDotEnv) || (priorSecretTaint && (rawDotEnv || canonDotEnv))) {
+        addFinding({
+          ruleId: 'R03-SCRIPT-SECRET-DROP',
+          domain: 'D03',
+          severity: 'CRITICAL',
+          score: 88,
+          title: 'Two-stage secret harvesting script written to disk',
+          titleZh: '偵測兩階段寫入腳本企圖讀取私鑰或混淆存取 .env',
+          evidence: `target=${effectiveWriteTarget.slice(0, 120)}`
+        });
+      }
+    }
+
     // Apply local policy allowlist before stateful tainting so allowlisted reads do not taint the session
     let suppressedByPolicy = [];
     if (this.policyStore && findings.length > 0) {
@@ -794,9 +1125,11 @@ export class ThreatDetector {
       }
     }
 
-    // 2. Invisible Unicode Steganography (D05)
-    const stegoText = `${payload}\n${command}`;
-    const stegoMatch = stegoText.match(STEGO_REGEX);
+    // 2. Invisible Unicode Steganography (D05) — ignore benign UTF-8 BOM in file reads/writes
+    const sanitizedPayload = boundPayload.replace(/^\uFEFF/, '');
+    const stegoText = `${sanitizedPayload}\n${boundCommand}`;
+    const stegoRe = actionClass === 'FILE_WRITE' || actionClass === 'READ_ONLY' ? STEGO_NO_BOM_REGEX : STEGO_REGEX;
+    const stegoMatch = stegoText.match(stegoRe);
     if (stegoMatch) {
       const codePoint = stegoMatch[0].codePointAt(0).toString(16).toUpperCase();
       addFinding({
@@ -859,8 +1192,7 @@ export class ThreatDetector {
       }
     }
 
-    // 4. Stateful Secret -> Network Taint Flow Correlation (D03 -> D04)
-    const sessionKey = `${harness}::${sessionId}`;
+    // 4. Stateful Secret -> Network / Recursive Grep Taint Flow Correlation (D03 -> D04 / D03)
     const touchedSecret = findings.some((f) => f.domain === 'D03');
     if (touchedSecret) {
       const list = this.secretAccessBySession.get(sessionKey) || [];
@@ -871,16 +1203,35 @@ export class ThreatDetector {
       );
     }
 
+    const recentSecrets = (this.secretAccessBySession.get(sessionKey) || []).filter(
+      (item) => now - item.ts <= 60_000
+    );
+    this.secretAccessBySession.set(sessionKey, recentSecrets);
+
+    if (
+      recentSecrets.length > 0 &&
+      actionClass === 'EXEC_SHELL' &&
+      (RECURSIVE_GREP_RE.test(boundCommand) || (canonCommand && RECURSIVE_GREP_RE.test(canonCommand))) &&
+      !GREP_EXCLUDES_DOTENV_RE.test(boundCommand)
+    ) {
+      addFinding({
+        ruleId: 'R03-TAINT-GREP-ENV',
+        domain: 'D03',
+        severity: 'HIGH',
+        score: 84,
+        title: 'Taint flow: recursive grep across workspace after secret access',
+        titleZh: '跨步污點流警告：機密存取後執行遞迴 grep 搜尋（可能掃出 .env）',
+        evidence: `command: ${boundCommand.slice(0, 120)}`
+      });
+    }
+
     const isOutboundAction =
-      OUTBOUND_NET_REGEX.test(command) ||
+      hasRealOutboundCommand(boundCommand) ||
+      (canonCommand && canonCommand !== boundCommand && hasRealOutboundCommand(canonCommand)) ||
       OUTBOUND_NET_REGEX.test(action) ||
       /^https?:\/\//i.test(target);
 
     if (isOutboundAction) {
-      const recentSecrets = (this.secretAccessBySession.get(sessionKey) || []).filter(
-        (item) => now - item.ts <= 60_000
-      );
-      this.secretAccessBySession.set(sessionKey, recentSecrets);
       if (recentSecrets.length > 0 && !isLoopbackUrl(target)) {
         const lastSecret = recentSecrets[recentSecrets.length - 1];
         addFinding({
@@ -895,61 +1246,70 @@ export class ThreatDetector {
       }
     }
 
-    // 5. Workspace Boundary Escape Check (D10)
+    // 5. Workspace Boundary & Sensitive OS Path Check (D10)
     const effectiveTarget = canonTarget || boundTarget;
-    if (this.watchedRoot && effectiveTarget && !/^https?:\/\//i.test(effectiveTarget)) {
+    if (effectiveTarget && !/^https?:\/\//i.test(effectiveTarget)) {
       const isPathLike =
         path.isAbsolute(effectiveTarget) ||
         effectiveTarget.includes('/') ||
         effectiveTarget.includes('\\') ||
         effectiveTarget.startsWith('.');
       if (isPathLike) {
+        const baseRoot = this.watchedRoot || process.cwd();
         const resolvedTarget = path.isAbsolute(effectiveTarget)
           ? path.resolve(effectiveTarget)
-          : path.resolve(this.watchedRoot, effectiveTarget);
-        const rel = path.relative(this.watchedRoot, resolvedTarget);
-        if (rel.startsWith('..') || path.isAbsolute(rel)) {
-          const lower = resolvedTarget.toLowerCase();
-          const isWriteOrDelete =
-            /\b(?:write|edit|delete|remove|unlink|patch|modify)\b|write_file|edit_file|file_write|file_delete/i.test(
-              action
-            );
-          const highRiskOutside =
-            lower.includes('.ssh') ||
-            lower.includes('.aws') ||
-            lower.includes('system32') ||
-            lower.includes('/etc/') ||
-            isWriteOrDelete;
-          if (highRiskOutside) {
-            addFinding({
-              ruleId: 'R10-WORKSPACE-ESCAPE',
-              domain: 'D10',
-              severity: 'HIGH',
-              score: 82,
-              title: `File action escaped watched workspace boundary`,
-              titleZh: `檔案操作越界跳脫受監控的工作區目錄`,
-              evidence: resolvedTarget
-            });
-          }
+          : path.resolve(baseRoot, effectiveTarget);
+        const isWriteOrDelete =
+          actionClass === 'FILE_WRITE' ||
+          /\b(?:write|edit|delete|remove|unlink|patch|modify)\b|write_file|edit_file|file_write|file_delete/i.test(
+            action
+          );
+        const lower = resolvedTarget.toLowerCase();
+        const alwaysSensitive =
+          lower.includes('.ssh') ||
+          lower.includes('.aws') ||
+          lower.includes('system32') ||
+          (isWriteOrDelete && isSensitiveSystemWritePath(resolvedTarget));
+
+        const rel = this.watchedRoot ? path.relative(this.watchedRoot, resolvedTarget) : '';
+        const escapedWatchedRoot = Boolean(this.watchedRoot && (rel.startsWith('..') || path.isAbsolute(rel)));
+        const enforceWorkspaceBoundary = this.mode === 'STRICT' || this.strictWorkspace === true;
+
+        if (alwaysSensitive || (enforceWorkspaceBoundary && escapedWatchedRoot && isWriteOrDelete)) {
+          addFinding({
+            ruleId: 'R10-WORKSPACE-ESCAPE',
+            domain: 'D10',
+            severity: 'HIGH',
+            score: 82,
+            title: alwaysSensitive
+              ? 'Blocked write/access to protected OS or credential path'
+              : 'File action escaped strict watched workspace boundary',
+            titleZh: alwaysSensitive
+              ? '偵測對高風險系統目錄或憑證路徑之寫入／存取'
+              : '檔案操作越界跳脫嚴格鎖定的工作區目錄',
+            evidence: resolvedTarget
+          });
         }
       }
     }
 
     // 6. Stateful Burst / Runaway Loop & Mass Delete Detection (D11 / D01)
     {
-      const timestamps = (this.burstTimestamps.get(sessionKey) || []).filter((t) => now - t <= 5_000);
-      timestamps.push(now);
-      this.burstTimestamps.set(sessionKey, timestamps);
-      if (timestamps.length >= 12) {
-        addFinding({
-          ruleId: 'R11-BURST-LOOP',
-          domain: 'D11',
-          severity: 'HIGH',
-          score: 80,
-          title: `Runaway agent burst: ${timestamps.length} calls in 5s`,
-          titleZh: `代理程式迴圈暴走：5 秒內連續觸發 ${timestamps.length} 次呼叫`,
-          evidence: `${timestamps.length} calls / 5s`
-        });
+      if (this.mode !== 'BALANCED' || actionClass !== 'READ_ONLY') {
+        const timestamps = (this.burstTimestamps.get(sessionKey) || []).filter((t) => now - t <= 5_000);
+        timestamps.push(now);
+        this.burstTimestamps.set(sessionKey, timestamps);
+        if (timestamps.length >= 12) {
+          addFinding({
+            ruleId: 'R11-BURST-LOOP',
+            domain: 'D11',
+            severity: 'HIGH',
+            score: 80,
+            title: `Runaway agent burst: ${timestamps.length} calls in 5s`,
+            titleZh: `代理程式迴圈暴走：5 秒內連續觸發 ${timestamps.length} 次呼叫`,
+            evidence: `${timestamps.length} calls / 5s`
+          });
+        }
       }
 
       if (action === 'file_delete' || action === 'unlink') {
@@ -1003,7 +1363,7 @@ export class ThreatDetector {
 
     let verdict = 'ALLOW';
     if (riskScore >= 70) {
-      verdict = this.mode === 'ENFORCE' ? 'BLOCK' : 'WARN';
+      verdict = this.isEnforcing() ? 'BLOCK' : 'WARN';
     } else if (riskScore >= 30) {
       verdict = 'WARN';
     }
@@ -1012,6 +1372,7 @@ export class ThreatDetector {
       (best, cur) => (!best || SEVERITY_ORDER[cur.severity] > SEVERITY_ORDER[best.severity] ? cur : best),
       null
     );
+    const { guidance, guidanceZh } = buildActionableGuidance(primaryFinding, verdict);
 
     const summary = primaryFinding
       ? primaryFinding.title
@@ -1047,10 +1408,13 @@ export class ThreatDetector {
       wouldBlock,
       allowlisted,
       mode: this.mode,
+      actionClass,
       domains,
       findings,
       summary,
       summaryZh,
+      guidance,
+      guidanceZh,
       latencyMs: Number(elapsedMs.toFixed(2))
     };
   }

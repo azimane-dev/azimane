@@ -215,7 +215,9 @@ async function main() {
         (!analysis && opts.failClosed);
 
       if (blocked) {
-        const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+        const guidance = analysis?.guidance || analysis?.event?.guidance || '';
+        const baseReason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+        const reason = guidance ? `${baseReason} | Next step: ${guidance}` : baseReason;
         if (msg.id !== undefined) {
           pendingRequests.delete(String(msg.id));
           return {
@@ -323,7 +325,9 @@ async function main() {
           (analysis && opts.enforce && (analysis.verdict === 'BLOCK' || analysis.wouldBlock)) ||
           (!analysis && opts.failClosed);
         if (blocked && msg.id !== undefined) {
-          const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+          const guidance = analysis?.guidance || analysis?.event?.guidance || '';
+          const baseReason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+          const reason = guidance ? `${baseReason} | Next step: ${guidance}` : baseReason;
           process.stdout.write(
             `${JSON.stringify({
               jsonrpc: '2.0',
@@ -354,7 +358,9 @@ async function main() {
           (analysis && opts.enforce && (analysis.verdict === 'BLOCK' || analysis.wouldBlock)) ||
           (!analysis && opts.failClosed);
         if (blocked && msg.id !== undefined) {
-          const reason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+          const guidance = analysis?.guidance || analysis?.event?.guidance || '';
+          const baseReason = analysis?.event?.summary || 'Azimane unavailable (fail-closed)';
+          const reason = guidance ? `${baseReason} | Next step: ${guidance}` : baseReason;
           process.stdout.write(
             `${JSON.stringify({
               jsonrpc: '2.0',

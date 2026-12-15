@@ -27,7 +27,9 @@ const I18N = {
     soundOn: 'Sound: On',
     soundOff: 'Sound: Off',
     taintLabel: 'Taint',
-    modeEnforce: 'ENFORCE',
+    modeBalanced: 'BALANCED',
+    modeStrict: 'STRICT',
+    modeEnforce: 'BALANCED',
     modeAudit: 'AUDIT',
     postureNominal: 'NOMINAL',
     postureElevated: 'ELEVATED',
@@ -100,7 +102,9 @@ const I18N = {
     soundOn: '音效：開',
     soundOff: '音效：關',
     taintLabel: '污點',
-    modeEnforce: '主動攔截',
+    modeBalanced: '高信任平衡',
+    modeStrict: '嚴格鎖區',
+    modeEnforce: '高信任平衡',
     modeAudit: '僅觀察',
     postureNominal: '狀態正常',
     postureElevated: '風險升高',
@@ -172,7 +176,7 @@ const state = {
   density: detectInitialDensity(),
   theme: detectInitialTheme(),
   instrumentCollapsed: localStorage.getItem('azimane_instrument_collapsed') === '1',
-  mode: 'ENFORCE',
+  mode: 'BALANCED',
   snapshot: null,
   events: [],
   expandedEventId: null,
@@ -420,7 +424,8 @@ function updateSimButton() {
 function renderKpis() {
   const dict = I18N[state.lang];
   const kpi = state.snapshot?.kpi;
-  const mode = state.snapshot?.mode || state.mode || 'ENFORCE';
+  const rawMode = state.snapshot?.mode || state.mode || 'BALANCED';
+  const mode = rawMode === 'AUDIT' ? 'AUDIT' : rawMode === 'STRICT' ? 'STRICT' : 'BALANCED';
   state.mode = mode;
 
   if (kpi) {
@@ -451,7 +456,8 @@ function renderKpis() {
     sightline.setRisk(risk, mode);
   }
 
-  els.btnMode.textContent = mode === 'ENFORCE' ? dict.modeEnforce : dict.modeAudit;
+  els.btnMode.textContent =
+    mode === 'STRICT' ? dict.modeStrict : mode === 'AUDIT' ? dict.modeAudit : dict.modeBalanced;
   els.btnMode.className = `az-mode-pill ${mode.toLowerCase()}`;
   renderTaintButton();
 }
@@ -1144,10 +1150,16 @@ function renderWizardStep() {
         <button type="button" id="wiz-demo-btn" class="az-btn primary">${zh ? '▶ 先看攔截示範' : '▶ Watch 20s Demo'}</button>
       </div>
       <div class="az-wizard-grid">
-        <div class="az-wizard-card ${state.mode === 'ENFORCE' ? 'selected' : ''}" id="wiz-mode-enforce" role="button" tabindex="0" style="cursor:pointer;">
-          <div style="font-weight:650;font-size:13px;">${zh ? '主動攔截模式（推薦）' : 'Enforce Mode (Recommended)'}</div>
+        <div class="az-wizard-card ${state.mode === 'BALANCED' ? 'selected' : ''}" id="wiz-mode-balanced" role="button" tabindex="0" style="cursor:pointer;">
+          <div style="font-weight:650;font-size:13px;">${zh ? '高信任平衡模式（推薦）' : 'Balanced Mode (Recommended)'}</div>
           <div class="az-muted" style="font-size:12px;">${
-            zh ? '高危險指令在執行前直接擋下，保護開發環境與私密金鑰。' : 'Blocks high-risk commands, credential leaks, and MCP rug-pulls before execution.'
+            zh ? '寫程式與多專案開發不碰壁；照樣秒擋毀滅性指令、私鑰／.env 洩密與 MCP 投毒。' : 'Zero friction for coding & multi-repo edits; blocks destructive commands, secrets, and MCP rug-pulls.'
+          }</div>
+        </div>
+        <div class="az-wizard-card ${state.mode === 'STRICT' ? 'selected' : ''}" id="wiz-mode-strict" role="button" tabindex="0" style="cursor:pointer;">
+          <div style="font-weight:650;font-size:13px;">${zh ? '嚴格鎖區模式' : 'Strict Mode'}</div>
+          <div class="az-muted" style="font-size:12px;">${
+            zh ? '鎖定單一工作區並全面掃描內容，適合執行完全不信任的陌生專案或外部腳本。' : 'Locks file writes to a single workspace and scans full content. Best for untrusted repos.'
           }</div>
         </div>
         <div class="az-wizard-card ${state.mode === 'AUDIT' ? 'selected' : ''}" id="wiz-mode-audit" role="button" tabindex="0" style="cursor:pointer;">
@@ -1162,8 +1174,12 @@ function renderWizardStep() {
       closeWizard();
       await startSimulation('killchain');
     });
-    document.getElementById('wiz-mode-enforce')?.addEventListener('click', async () => {
-      await apiFetch('/api/mode', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ mode: 'ENFORCE' }) });
+    document.getElementById('wiz-mode-balanced')?.addEventListener('click', async () => {
+      await apiFetch('/api/mode', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ mode: 'BALANCED' }) });
+      setTimeout(renderWizardStep, 80);
+    });
+    document.getElementById('wiz-mode-strict')?.addEventListener('click', async () => {
+      await apiFetch('/api/mode', { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ mode: 'STRICT' }) });
       setTimeout(renderWizardStep, 80);
     });
     document.getElementById('wiz-mode-audit')?.addEventListener('click', async () => {
@@ -1458,7 +1474,7 @@ els.authTokenInput?.addEventListener('keydown', (e) => {
 
 // Header & instrument controls
 els.btnMode?.addEventListener('click', async () => {
-  const nextMode = state.mode === 'ENFORCE' ? 'AUDIT' : 'ENFORCE';
+  const nextMode = state.mode === 'BALANCED' ? 'STRICT' : state.mode === 'STRICT' ? 'AUDIT' : 'BALANCED';
   await apiFetch('/api/mode', {
     method: 'POST',
     headers: JSON_HEADERS,

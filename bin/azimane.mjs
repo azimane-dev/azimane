@@ -40,8 +40,9 @@ Commands:
 Options (start):
   --port <number>       Server port (default: 8787 or $PORT)
   --host <addr>         Loopback bind host (default: 127.0.0.1)
-  --mode <ENFORCE|AUDIT> Detection mode (default: ENFORCE)
-  --watched-root <dir>  Workspace root boundary (default: current directory)
+  --mode <BALANCED|STRICT|AUDIT> Detection mode (default: BALANCED / High-Trust)
+  --watched-root <dir>           Workspace root boundary (default: current directory)
+  --strict-workspace             Enforce single-workspace file boundary even in BALANCED mode
   --enable-watchers     Enable background FS & OS process watchers on startup
   --no-open             Do not automatically open the browser
 
@@ -74,8 +75,9 @@ function parseFlags(args) {
   const opts = {
     port: Number(process.env.PORT || 8787),
     host: process.env.HOST || '127.0.0.1',
-    mode: process.env.AZIMANE_MODE || 'ENFORCE',
+    mode: process.env.AZIMANE_MODE || 'BALANCED',
     watchedRoot: process.cwd(),
+    strictWorkspace: process.env.AZIMANE_STRICT_WORKSPACE === '1',
     enableWatchers: process.env.AZIMANE_ENABLE_WATCHERS === '1',
     openBrowser: process.env.AZIMANE_NO_OPEN !== '1',
     target: 'all'
@@ -87,6 +89,7 @@ function parseFlags(args) {
     else if (a === '--host' && args[i + 1]) opts.host = args[++i];
     else if (a === '--mode' && args[i + 1]) opts.mode = args[++i];
     else if (a === '--watched-root' && args[i + 1]) opts.watchedRoot = args[++i];
+    else if (a === '--strict-workspace') opts.strictWorkspace = true;
     else if (a === '--target' && args[i + 1]) opts.target = args[++i];
     else if (a === '--enable-watchers') opts.enableWatchers = true;
     else if (a === '--no-open') opts.openBrowser = false;
@@ -192,6 +195,7 @@ async function main() {
   const instance = createAzimaneServer({
     mode: opts.mode,
     watchedRoot: opts.watchedRoot,
+    strictWorkspace: opts.strictWorkspace,
     enableWatchersByDefault: opts.enableWatchers
   });
 
@@ -199,9 +203,13 @@ async function main() {
     const { port, host } = await instance.start(opts.port, opts.host);
     const baseUrl = `http://${host}:${port}`;
     const authUrl = `${baseUrl}/auth?token=${instance.auth.bootstrapToken}`;
+    const modeDisplay =
+      instance.detector.mode === 'BALANCED'
+        ? 'BALANCED (High-Trust)'
+        : instance.detector.mode;
     console.log(`\n  AZIMANE v${AZIMANE_VERSION} // AI AGENT SENTINEL`);
     console.log(`  Dashboard : ${authUrl}`);
-    console.log(`  Mode      : ${instance.detector.mode}`);
+    console.log(`  Mode      : ${modeDisplay}`);
     console.log(`  Home Dir  : ${instance.auth.homeDir}`);
     console.log(`  FS Watch  : ${instance.fsWatcher.enabled ? 'ACTIVE' : 'OFF (opt-in)'}`);
     console.log(`  OS Watch  : ${instance.processWatcher.enabled ? 'ACTIVE' : 'OFF (opt-in)'}\n`);

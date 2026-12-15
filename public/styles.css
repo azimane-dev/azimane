@@ -337,10 +337,17 @@ code {
   cursor: pointer;
 }
 
-.az-mode-pill.enforce {
+.az-mode-pill.enforce,
+.az-mode-pill.balanced {
   background: var(--az-accent-soft);
   border-color: var(--az-accent-border);
   color: var(--az-accent);
+}
+
+.az-mode-pill.strict {
+  background: var(--az-block-soft, rgba(239, 68, 68, 0.14));
+  border-color: var(--az-block-border, rgba(239, 68, 68, 0.42));
+  color: var(--az-block, #ef4444);
 }
 
 .az-mode-pill.audit {

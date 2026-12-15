@@ -176,7 +176,7 @@ export class SightlineInstrument {
     // Risk & posture state
     this.riskIndex = 0;
     this.targetRisk = 0;
-    this.mode = 'ENFORCE';
+    this.mode = 'BALANCED';
 
     // Sighting reticle spring dynamics (normalized 0..1 along horizon)
     this.reticleNorm = CENTER_NORM;
@@ -322,7 +322,8 @@ export class SightlineInstrument {
       this.targetRisk = clamp(num, 0, 100);
     }
     if (mode) {
-      this.mode = String(mode).toUpperCase() === 'AUDIT' ? 'AUDIT' : 'ENFORCE';
+      const upper = String(mode).toUpperCase();
+      this.mode = upper === 'AUDIT' ? 'AUDIT' : upper === 'STRICT' ? 'STRICT' : 'BALANCED';
     }
   }
 
