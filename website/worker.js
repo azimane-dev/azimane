@@ -285,6 +285,13 @@ export default {
     if (url.pathname === '/admin.html' || url.pathname === '/admin.js') {
       headers.set('X-Robots-Tag', 'noindex, nofollow');
       headers.set('Cache-Control', 'no-store');
+    } else if (
+      url.pathname === '/' ||
+      url.pathname.endsWith('.html') ||
+      url.pathname.endsWith('.js') ||
+      url.pathname.endsWith('.css')
+    ) {
+      headers.set('Cache-Control', 'public, max-age=0, must-revalidate');
     }
     return new Response(assetRes.body, {
       status: assetRes.status,

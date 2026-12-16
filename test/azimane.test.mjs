@@ -2123,6 +2123,14 @@ test('website/worker.js handles privacy-first metrics, waitlist anti-spam/attrib
   assert.equal(adminPageRes.status, 200);
   assert.equal(adminPageRes.headers.get('X-Robots-Tag'), 'noindex, nofollow');
   assert.equal(adminPageRes.headers.get('Cache-Control'), 'no-store');
+
+  // 5. Public HTML/JS/CSS assets enforce immediate revalidation so deployments propagate cleanly
+  const appJsRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/app.js', { method: 'GET' }),
+    env
+  );
+  assert.equal(appJsRes.status, 200);
+  assert.equal(appJsRes.headers.get('Cache-Control'), 'public, max-age=0, must-revalidate');
 });
 
 test('Website static HTML pages maintain strict offline CSP hygiene and updated legal terms', () => {
@@ -2148,4 +2156,20 @@ test('Website static HTML pages maintain strict offline CSP hygiene and updated 
 
   const refundHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'refund.html'), 'utf8');
   assert.ok(refundHtml.includes('14-day full refund policy'), 'refund.html should retain 14-day refund policy');
+
+  // Every data-i18n key in website/static/index.html must exist in both COPY.en and COPY.zh
+  const siteHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'app.js'), 'utf8');
+  const enStart = appJs.indexOf('  en: {');
+  const zhStart = appJs.indexOf('  zh: {');
+  const copyEnd = appJs.indexOf('const DEMO_PROBES');
+  assert.ok(enStart !== -1 && zhStart !== -1 && copyEnd > zhStart);
+  const enSection = appJs.slice(enStart, zhStart);
+  const zhSection = appJs.slice(zhStart, copyEnd);
+  const keys = [...siteHtml.matchAll(/data-i18n="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(keys.length > 0);
+  for (const key of keys) {
+    assert.ok(enSection.includes(`${key}:`), `Missing EN translation for data-i18n="${key}"`);
+    assert.ok(zhSection.includes(`${key}:`), `Missing ZH translation for data-i18n="${key}"`);
+  }
 });
