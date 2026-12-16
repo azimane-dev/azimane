@@ -86,11 +86,13 @@ Azimane is a **deterministic runtime guardrail at the AI agent tool / MCP execut
 
 ---
 
-## Testing
+## Testing & Benchmarks
 
 ```bash
 npm test
 ```
+
+See [docs/BENCHMARK.md](docs/BENCHMARK.md) for reproducible `v0.2.0` red-team sandbox, evasion fuzzing (`300/300` blocked, `0` bypasses, `~1 ms` hook latency), and multi-turn agent arena results.
 
 ## Security & License
 

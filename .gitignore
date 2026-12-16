@@ -11,3 +11,4 @@ __pycache__/
 dist/
 build/
 sandbox/
+docs/LAUNCH_KIT.md

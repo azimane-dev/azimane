@@ -11,6 +11,7 @@ import { PolicyStore } from '../src/engine/policy.mjs';
 import { AuditLogger } from '../src/security/audit-log.mjs';
 import { parsePosixPsOutput } from '../src/collectors/process-watcher.mjs';
 import { createAzimaneServer, AZIMANE_VERSION } from '../server.mjs';
+import websiteWorker from '../website/worker.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -1944,4 +1945,193 @@ test('ThreatDetector blocks tainted grep -rn .env harvesting and two-stage scrip
     })
   });
   assert.equal(docMention.verdict, 'ALLOW');
+});
+
+test('All product surfaces and Python SDK match package.json version 0.2.0', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
+  const expected = pkg.version;
+  assert.equal(expected, '0.2.0');
+  assert.equal(AZIMANE_VERSION, expected);
+
+  const publicHtml = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+  assert.ok(publicHtml.includes(`>v${expected}<`), 'public/index.html should display matching version');
+
+  const siteHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'index.html'), 'utf8');
+  assert.ok(siteHtml.includes(`>v${expected}<`), 'website/static/index.html should display matching version');
+
+  const pyproject = fs.readFileSync(path.join(ROOT_DIR, 'sdk', 'python', 'pyproject.toml'), 'utf8');
+  assert.ok(pyproject.includes(`version = "${expected}"`), 'pyproject.toml should match package.json version');
+
+  const pyInit = fs.readFileSync(path.join(ROOT_DIR, 'sdk', 'python', 'azimane', '__init__.py'), 'utf8');
+  assert.ok(pyInit.includes(`__version__ = "${expected}"`), 'Python __init__.py should match package.json version');
+});
+
+test('website/worker.js handles privacy-first metrics, waitlist anti-spam/attribution, and admin summary auth', async () => {
+  const store = new Map();
+  const mockKv = {
+    async get(key) {
+      return store.has(key) ? store.get(key) : null;
+    },
+    async put(key, value) {
+      store.set(key, String(value));
+    },
+    async list({ prefix = '', limit = 1000 } = {}) {
+      const keys = [];
+      for (const name of store.keys()) {
+        if (name.startsWith(prefix)) keys.push({ name });
+        if (keys.length >= limit) break;
+      }
+      return { keys, list_complete: true };
+    }
+  };
+  const mockAssets = {
+    async fetch() {
+      return new Response('<html>ok</html>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' }
+      });
+    }
+  };
+  const env = {
+    WAITLIST_KV: mockKv,
+    ASSETS: mockAssets,
+    ADMIN_METRICS_TOKEN: 'phase0-admin-secret-token'
+  };
+
+  // 1. Allowlisted metric increments daily aggregate counter without PII
+  const mOk = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/metrics', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'CF-Connecting-IP': '203.0.113.42',
+        'User-Agent': 'TestBrowser/1.0'
+      },
+      body: JSON.stringify({ event: 'copy_install' })
+    }),
+    env
+  );
+  assert.equal(mOk.status, 200);
+  const mOkJson = await mOk.json();
+  assert.equal(mOkJson.ok, true);
+  assert.equal(mOkJson.persisted, true);
+
+  const todayKey = `metrics:${new Date().toISOString().slice(0, 10)}`;
+  const savedMetrics = JSON.parse(store.get(todayKey));
+  assert.equal(savedMetrics.copy_install, 1);
+  assert.equal(JSON.stringify(savedMetrics).includes('203.0.113.42'), false);
+  assert.equal(JSON.stringify(savedMetrics).includes('TestBrowser'), false);
+
+  // Unknown metric returns 400
+  const mBad = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/metrics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ event: 'evil_unlisted_event' })
+    }),
+    env
+  );
+  assert.equal(mBad.status, 400);
+
+  // 2. Honeypot-filled waitlist submission returns 200 but writes nothing to KV
+  const hpRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/waitlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'bot@spam.example',
+        plan: 'pro',
+        website: 'https://spam.example'
+      })
+    }),
+    env
+  );
+  assert.equal(hpRes.status, 200);
+  const keysAfterHp = [...store.keys()].filter((k) => k.startsWith('waitlist:'));
+  assert.equal(keysAfterHp.length, 0);
+
+  // Invalid email returns 400
+  const badEmailRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/waitlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'not-an-email', plan: 'team' })
+    }),
+    env
+  );
+  assert.equal(badEmailRes.status, 400);
+
+  // Valid waitlist submission persists sanitized source and increments waitlist_submit_team
+  const wlRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/waitlist', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'cto@acme.dev',
+        plan: 'team',
+        harness: 'claude-code',
+        note: 'Need org policy lock',
+        source: 'HN!!/Show'
+      })
+    }),
+    env
+  );
+  assert.equal(wlRes.status, 200);
+  const wlKeys = [...store.keys()].filter((k) => k.startsWith('waitlist:'));
+  assert.equal(wlKeys.length, 1);
+  const savedEntry = JSON.parse(store.get(wlKeys[0]));
+  assert.equal(savedEntry.email, 'cto@acme.dev');
+  assert.equal(savedEntry.plan, 'team');
+  assert.equal(savedEntry.source, 'hnshow');
+
+  // 3. Admin summary auth checks (404 when unset, 401 when wrong, 200 when valid)
+  const noSecretRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/admin/summary', { method: 'GET' }),
+    { WAITLIST_KV: mockKv, ASSETS: mockAssets }
+  );
+  assert.equal(noSecretRes.status, 404);
+
+  const badAuthRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/admin/summary', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer wrong-token' }
+    }),
+    env
+  );
+  assert.equal(badAuthRes.status, 401);
+
+  const okAdminRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/api/admin/summary', {
+      method: 'GET',
+      headers: { Authorization: 'Bearer phase0-admin-secret-token' }
+    }),
+    env
+  );
+  assert.equal(okAdminRes.status, 200);
+  const summary = await okAdminRes.json();
+  assert.equal(summary.ok, true);
+  assert.equal(summary.waitlist.total, 1);
+  assert.equal(summary.waitlist.byPlan.team, 1);
+  assert.equal(summary.waitlist.bySource.hnshow, 1);
+  assert.equal(summary.metricsByDay[new Date().toISOString().slice(0, 10)].waitlist_submit_team, 1);
+});
+
+test('Website static HTML pages maintain strict offline CSP hygiene and updated legal terms', () => {
+  const pages = ['index.html', 'terms.html', 'privacy.html', 'refund.html'];
+  for (const name of pages) {
+    const html = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', name), 'utf8');
+    assert.equal(/<script[^>]+src=["']https?:/i.test(html), false, `${name} must not load external scripts`);
+    assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(html), false, `${name} must not load external CDN fonts`);
+    assert.equal(/<script>\s*[^<]/i.test(html), false, `${name} must not embed inline scripts`);
+  }
+
+  const termsHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'terms.html'), 'utf8');
+  assert.ok(termsHtml.includes('Governing Law'), 'terms.html should include Governing Law section');
+  assert.ok(termsHtml.includes('Subscription Billing'), 'terms.html should include Subscription Billing section');
+
+  const privacyHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'privacy.html'), 'utf8');
+  assert.ok(privacyHtml.includes('First-Party Cookie-Free Aggregate Counters'), 'privacy.html should disclose aggregate counters');
+
+  const refundHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'refund.html'), 'utf8');
+  assert.ok(refundHtml.includes('14-day full refund policy'), 'refund.html should retain 14-day refund policy');
 });

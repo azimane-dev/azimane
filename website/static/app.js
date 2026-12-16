@@ -411,9 +411,40 @@ const state = {
   activeProbeId: 'secret_exfil',
   activeDomainId: 'D04',
   userInteractedDemo: false,
+  trackedDemoClick: false,
   sweepPhase: 0.72,
   pulseStrength: 1.0
 };
+
+function getAttributionSource() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const raw = params.get('utm_source') || params.get('ref') || '';
+    const cleaned = raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 32);
+    return cleaned || 'direct';
+  } catch {
+    return 'direct';
+  }
+}
+
+function trackMetric(eventName) {
+  try {
+    const payload = JSON.stringify({ event: eventName });
+    if (navigator.sendBeacon) {
+      const blob = new Blob([payload], { type: 'application/json' });
+      navigator.sendBeacon('/api/metrics', blob);
+      return;
+    }
+    fetch('/api/metrics', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload,
+      keepalive: true
+    }).catch(() => {});
+  } catch {
+    // ignore metrics failure on static preview
+  }
+}
 
 function applyTheme() {
   document.documentElement.setAttribute('data-theme', state.theme);
@@ -451,6 +482,10 @@ function renderProbeBar() {
   bar.querySelectorAll('[data-probe]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.userInteractedDemo = true;
+      if (!state.trackedDemoClick) {
+        state.trackedDemoClick = true;
+        trackMetric('demo_probe_click');
+      }
       selectProbe(btn.getAttribute('data-probe'));
     });
   });
@@ -658,6 +693,7 @@ function wireActions() {
       state.theme = state.theme === 'dark' ? 'light' : 'dark';
       localStorage.setItem('azimane_web_theme', state.theme);
       applyTheme();
+      trackMetric('theme_toggle');
     });
   }
 
@@ -667,6 +703,7 @@ function wireActions() {
       state.lang = state.lang === 'en' ? 'zh' : 'en';
       localStorage.setItem('azimane_web_lang', state.lang);
       applyLanguage();
+      trackMetric('lang_toggle');
     });
   }
 
@@ -676,6 +713,7 @@ function wireActions() {
       try {
         await navigator.clipboard.writeText('npx azimane');
         copyBtn.textContent = COPY[state.lang].btnCopied;
+        trackMetric('copy_install');
         setTimeout(() => {
           copyBtn.textContent = COPY[state.lang].btnCopyCmd;
         }, 1800);
@@ -685,9 +723,17 @@ function wireActions() {
     });
   }
 
+  document.querySelectorAll('[data-track]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const eventName = el.getAttribute('data-track');
+      if (eventName) trackMetric(eventName);
+    });
+  });
+
   document.querySelectorAll('[data-select-plan]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const plan = btn.getAttribute('data-select-plan');
+      trackMetric(plan === 'team' ? 'select_team' : 'select_pro');
       const select = document.getElementById('wl-plan');
       if (select && plan) select.value = plan;
       const target = document.getElementById('waitlist');
@@ -704,6 +750,8 @@ function wireActions() {
       const plan = document.getElementById('wl-plan')?.value || 'pro';
       const harness = document.getElementById('wl-harness')?.value || 'claude-code';
       const note = (document.getElementById('wl-note')?.value || '').trim();
+      const website = (document.getElementById('wl-website')?.value || '').trim();
+      const source = getAttributionSource();
       if (!email) return;
 
       const zh = state.lang === 'zh';
@@ -714,7 +762,7 @@ function wireActions() {
         const res = await fetch('/api/waitlist', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email, plan, harness, note })
+          body: JSON.stringify({ email, plan, harness, note, website, source })
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.ok) {
@@ -746,3 +794,4 @@ applyTheme();
 applyLanguage();
 wireActions();
 initSightlineCanvas();
+trackMetric('page_view');

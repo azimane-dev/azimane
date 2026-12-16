@@ -29,7 +29,7 @@
           </svg>
         </span>
         <span class="brand-wordmark">AZIMANE</span>
-        <span class="brand-ver">v0.1</span>
+        <span class="brand-ver">v0.2.0</span>
       </a>
 
       <nav class="site-nav" aria-label="Primary Navigation">
@@ -44,7 +44,7 @@
       <div class="header-actions">
         <button type="button" id="btn-theme" class="btn subtle hide-xs" title="Toggle Obsidian Dark / Daylight Light">Obsidian</button>
         <button type="button" id="btn-lang" class="btn subtle" title="Switch English / Traditional Chinese">繁中</button>
-        <a href="https://github.com/azimane-dev/azimane" target="_blank" rel="noopener" class="btn hide-xs">GitHub</a>
+        <a href="https://github.com/azimane-dev/azimane" target="_blank" rel="noopener" class="btn hide-xs" data-track="click_github">GitHub</a>
         <a href="#waitlist" class="btn primary" data-i18n="navWaitlist">Early Access</a>
       </div>
     </div>
@@ -70,7 +70,7 @@
               <span>npx azimane</span>
               <button type="button" id="btn-copy-cmd" class="btn sm" data-i18n="btnCopyCmd">Copy</button>
             </div>
-            <a href="https://github.com/azimane-dev/azimane" target="_blank" rel="noopener" class="btn lg" data-i18n="btnGithub">View on GitHub</a>
+            <a href="https://github.com/azimane-dev/azimane" target="_blank" rel="noopener" class="btn lg" data-i18n="btnGithub" data-track="click_github">View on GitHub</a>
           </div>
 
           <div class="hero-specs">
@@ -464,6 +464,10 @@
           </div>
 
           <form id="waitlist-form">
+            <div class="hp-field" aria-hidden="true">
+              <label for="wl-website">Website</label>
+              <input id="wl-website" name="website" type="text" tabindex="-1" autocomplete="off" />
+            </div>
             <div class="form-grid">
               <div class="form-field full">
                 <label class="form-label" for="wl-email" data-i18n="lblEmail">Work or Developer Email</label>
@@ -552,8 +556,8 @@
     <div class="container footer-inner">
       <div class="footer-copy" data-i18n="footerCopy">© 2026 Azimane (azimane.dev) · Apache 2.0 Open-Core</div>
       <div class="footer-links">
-        <a href="https://github.com/azimane-dev/azimane" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://www.npmjs.com/package/azimane" target="_blank" rel="noopener">npm</a>
+        <a href="https://github.com/azimane-dev/azimane" target="_blank" rel="noopener" data-track="click_github">GitHub</a>
+        <a href="https://www.npmjs.com/package/azimane" target="_blank" rel="noopener" data-track="click_npm">npm</a>
         <a href="/privacy.html">Privacy Policy</a>
         <a href="/terms.html">Terms of Service</a>
         <a href="/refund.html">Refund Policy</a>
