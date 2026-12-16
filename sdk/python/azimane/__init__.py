@@ -14,4 +14,4 @@ __all__ = [
     "read_ingest_token",
 ]
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"

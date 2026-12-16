@@ -18,7 +18,7 @@ import { AuditLogger } from './src/security/audit-log.mjs';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export const AZIMANE_VERSION = '0.2.0';
+export const AZIMANE_VERSION = '0.2.1';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

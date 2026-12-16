@@ -13,7 +13,7 @@ const COPY = {
     navPricing: 'Pricing',
     navWaitlist: 'Early Access',
     heroBadge: 'APACHE 2.0 · LOCAL-FIRST · ZERO CLOUD TELEMETRY',
-    heroTag: 'v0.2.0 · Node.js 22+',
+    heroTag: 'v0.2.1 · Node.js 22+',
     heroTitle: 'Runtime Security Guardrails for AI Coding Agents & MCP.',
     heroSub:
       'Intercept destructive shell commands, secret exfiltration, indirect prompt injection, and MCP tool rug-pulls before they execute—100% locally in under 1 ms with zero cloud uploads.',
@@ -146,7 +146,7 @@ const COPY = {
     wlKicker: 'EARLY ACCESS & TEAM PILOTS',
     wlTitle: 'Reserve Pro Early Access or schedule a Team walkthrough',
     wlDesc:
-      'Community v0.2.0 is live on npm right now. Leave your email if you want early access to Pro features (HitL prompts, YAML policies, HTTP/SSE MCP proxy) or a Team pilot.',
+      'Community v0.2.1 is live on npm right now. Leave your email if you want early access to Pro features (HitL prompts, YAML policies, HTTP/SSE MCP proxy) or a Team pilot.',
     wlBullets1: '• Direct founder response from hi@azimane.dev',
     wlBullets2: '• Zero spam—only launch updates and pilot invites',
     wlBullets3: '• 14-day full refund guarantee on all upcoming paid plans',
@@ -158,7 +158,7 @@ const COPY = {
     faqKicker: 'FREQUENTLY ASKED QUESTIONS',
     faqTitle: 'Straight answers before you install',
     f1Q: 'Does Azimane send my code, prompts, or API keys to any server?',
-    f1A: 'No. Azimane v0.2.0 runs 100% locally on 127.0.0.1 with zero external telemetry, zero analytics scripts, and zero cloud dependencies. Even the web UI works offline.',
+    f1A: 'No. Azimane v0.2.1 runs 100% locally on 127.0.0.1 with zero external telemetry, zero analytics scripts, and zero cloud dependencies. Even the web UI works offline.',
     f2Q: 'Will checking every tool call slow down Claude Code or Cursor?',
     f2A: 'No. Deterministic signature checks, MCP schema hashing, and taint lookups complete in under 1 millisecond locally—no external LLM round-trip delay.',
     f3Q: 'How does Azimane protect against false positives?',
@@ -182,7 +182,7 @@ const COPY = {
     navPricing: '定價方案',
     navWaitlist: '早鳥預約',
     heroBadge: 'APACHE 2.0 · 本機優先 · 零雲端上傳',
-    heroTag: 'v0.2.0 · 需 Node.js 22+',
+    heroTag: 'v0.2.1 · 需 Node.js 22+',
     heroTitle: '專為 AI 程式代理與 MCP 打造的執行期安全護欄。',
     heroSub:
       '在 Claude Code、Cursor、Meta Muse Code、Gemini CLI 與 MCP 工具實際動手前，即時攔截毀滅性指令、金鑰外洩、間接提示詞注入與工具抽地毯（Rug-Pull）。100% 本機運行、延遲低於 1 毫秒。',
@@ -314,7 +314,7 @@ const COPY = {
     wlKicker: '早鳥預約與團隊試用',
     wlTitle: '登記 Pro 早鳥名單或預約 Team 團隊展示',
     wlDesc:
-      'Community v0.2.0 已在 npm 正式開放使用。若你期待即將推出的 Pro（互動彈窗放行、YAML 策略、HTTP/SSE MCP 代理）或團隊集中管控版，歡迎留下聯絡方式。',
+      'Community v0.2.1 已在 npm 正式開放使用。若你期待即將推出的 Pro（互動彈窗放行、YAML 策略、HTTP/SSE MCP 代理）或團隊集中管控版，歡迎留下聯絡方式。',
     wlBullets1: '• 由創辦人親自透過 hi@azimane.dev 回覆',
     wlBullets2: '• 絕不發送垃圾信，僅通知上線與搶先測試資格',
     wlBullets3: '• 未來所有付費方案均享 14 天無條件全額退款保證',
@@ -326,7 +326,7 @@ const COPY = {
     faqKicker: '常見問題 FAQ',
     faqTitle: '安裝前你最關心的問題',
     f1Q: 'Azimane 會把我的程式碼、Prompt 或 API 金鑰上傳到雲端嗎？',
-    f1A: '絕對不會。Azimane v0.2.0 完全在本機 127.0.0.1 運行，零雲端遙測、零第三方統計腳本、斷網一樣正常運作。',
+    f1A: '絕對不會。Azimane v0.2.1 完全在本機 127.0.0.1 運行，零雲端遙測、零第三方統計腳本、斷網一樣正常運作。',
     f2Q: '每一步都檢查，會不會把 Claude Code 或 Cursor 拖慢？',
     f2A: '不會。本機規則掃描、MCP 雜湊比對與污點查詢都在 1 毫秒內完成，不需要等待遠端模型推理，完全無感。',
     f3Q: '如果正常開發指令被誤擋怎麼辦？',

@@ -1168,10 +1168,11 @@ export class ThreatDetector {
             titleZh: `偵測 MCP 工具「${serverName}/${toolName}」在連線中途竄改定義（Rug-Pull）`,
             evidence: `hash ${prev.hash} -> ${digest}`
           });
-        }
-        this.mcpToolHashes.set(key, { hash: digest, description: desc });
-        if (this.mcpToolHashes.size > MAX_MCP_TOOLS) {
-          enforceMapCap(this.mcpToolHashes, MAX_MCP_TOOLS);
+        } else if (!prev) {
+          this.mcpToolHashes.set(key, { hash: digest, description: desc });
+          if (this.mcpToolHashes.size > MAX_MCP_TOOLS) {
+            enforceMapCap(this.mcpToolHashes, MAX_MCP_TOOLS);
+          }
         }
 
         // Also scan individual tool descriptions for covert prompt injection
