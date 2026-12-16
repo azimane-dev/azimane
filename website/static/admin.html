@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Azimane — Founder Funnel &amp; Waitlist Console</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none'%3E%3Crect width='24' height='24' rx='5' fill='%230B0D11'/%3E%3Ccircle cx='12' cy='12' r='7.5' stroke='%238A94A6' stroke-width='1.5'/%3E%3Ccircle cx='12' cy='12' r='2' fill='%2338BDF8'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="/" class="brand-link">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+            <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="1.6" opacity="0.55" />
+            <circle cx="12" cy="12" r="2" fill="currentColor" />
+            <line x1="12" y1="1.5" x2="12" y2="5.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="12" y1="18.5" x2="12" y2="22.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="1.5" y1="12" x2="5.5" y2="12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="18.5" y1="12" x2="22.5" y2="12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <line x1="12" y1="12" x2="18" y2="6" stroke="var(--az-accent)" stroke-width="1.8" stroke-linecap="round" />
+          </svg>
+        </span>
+        <span class="brand-wordmark">AZIMANE</span>
+        <span class="brand-ver">ADMIN · FOUNDER CONSOLE</span>
+      </a>
+
+      <div class="header-actions">
+        <button type="button" id="btn-theme" class="btn subtle">Obsidian</button>
+        <button type="button" id="btn-refresh" class="btn sm hidden">重新整理</button>
+        <button type="button" id="btn-export-csv" class="btn sm hidden">匯出 CSV</button>
+        <button type="button" id="btn-logout" class="btn sm subtle hidden">登出</button>
+        <a href="/" class="btn sm">← azimane.dev</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="admin-main">
+    <div class="container">
+      <!-- AUTH GATE -->
+      <section id="admin-auth-card" class="admin-auth-card" aria-label="Admin Authentication">
+        <div class="admin-kicker">PRIVATE FOUNDER TELEMETRY</div>
+        <h1 class="admin-auth-title">Azimane 營運數據看板</h1>
+        <p class="admin-auth-sub">
+          請輸入你在 Cloudflare Worker 設定的 <code>ADMIN_METRICS_TOKEN</code> 以檢視即時漏斗轉換與 Waitlist 名單。
+        </p>
+
+        <form id="admin-auth-form" class="admin-auth-form">
+          <div class="form-field">
+            <label class="form-label" for="admin-token-input">ADMIN_METRICS_TOKEN</label>
+            <input
+              id="admin-token-input"
+              class="form-input admin-token-input"
+              type="password"
+              required
+              autocomplete="off"
+              placeholder="貼上 48 碼管理密碼..."
+            />
+          </div>
+
+          <label class="admin-check-row">
+            <input id="admin-remember-tab" type="checkbox" checked />
+            <span>僅暫存於此瀏覽器分頁（關閉分頁即自動清除，不寫入永久 Cookie）</span>
+          </label>
+
+          <button type="submit" id="btn-unlock" class="btn primary lg">解鎖並載入數據</button>
+          <div id="admin-auth-error" class="form-status error" role="alert"></div>
+        </form>
+      </section>
+
+      <!-- DASHBOARD -->
+      <section id="admin-dashboard" class="admin-dashboard hidden" aria-label="Founder Analytics Dashboard">
+        <div class="admin-topbar">
+          <div>
+            <div class="admin-kicker">LIVE KV AGGREGATES · ZERO-COOKIE FUNNEL</div>
+            <h1 class="admin-page-title">營運轉換與 Waitlist 總覽</h1>
+          </div>
+          <div id="admin-updated-at" class="admin-updated-at">最後更新：—</div>
+        </div>
+
+        <!-- 4 KPI CARDS -->
+        <div class="admin-kpi-grid">
+          <article class="admin-kpi-card">
+            <div class="admin-kpi-label">總 Waitlist 名單</div>
+            <div id="kpi-total-leads" class="admin-kpi-num">0</div>
+            <div id="kpi-total-leads-sub" class="admin-kpi-sub">Pro 0 · Team 0 · Enterprise 0</div>
+          </article>
+
+          <article class="admin-kpi-card">
+            <div class="admin-kpi-label">今日瀏覽 / 複製指令 (UTC)</div>
+            <div id="kpi-today-views" class="admin-kpi-num">0 / 0</div>
+            <div id="kpi-today-date" class="admin-kpi-sub">—</div>
+          </article>
+
+          <article class="admin-kpi-card">
+            <div class="admin-kpi-label">14 天指令複製率</div>
+            <div id="kpi-copy-rate" class="admin-kpi-num">0.0%</div>
+            <div id="kpi-copy-sub" class="admin-kpi-sub">0 copies / 0 views</div>
+          </article>
+
+          <article class="admin-kpi-card">
+            <div class="admin-kpi-label">14 天 Waitlist 轉換率</div>
+            <div id="kpi-conv-rate" class="admin-kpi-num">0.0%</div>
+            <div id="kpi-conv-sub" class="admin-kpi-sub">0 submits / 0 views</div>
+          </article>
+        </div>
+
+        <!-- 3 BREAKDOWN CARDS -->
+        <div class="admin-breakdown-grid">
+          <article class="admin-panel">
+            <h2 class="admin-panel-title">方案意願分佈（By Plan）</h2>
+            <div id="breakdown-plan" class="admin-bars"></div>
+          </article>
+
+          <article class="admin-panel">
+            <h2 class="admin-panel-title">導流來源歸因（By UTM Source）</h2>
+            <div id="breakdown-source" class="admin-bars"></div>
+          </article>
+
+          <article class="admin-panel">
+            <h2 class="admin-panel-title">主力 AI 工具（By Harness）</h2>
+            <div id="breakdown-harness" class="admin-bars"></div>
+          </article>
+        </div>
+
+        <!-- 14-DAY FUNNEL TABLE -->
+        <article class="admin-panel">
+          <div class="admin-panel-head">
+            <h2 class="admin-panel-title">近 14 天每日漏斗指標（Daily Funnel Metrics）</h2>
+            <span class="admin-panel-hint">純匿名的聚合統計（無 IP / 無 Cookie）</span>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>日期 (UTC)</th>
+                  <th>瀏覽 (`page_view`)</th>
+                  <th>複製安裝 (`copy_install`)</th>
+                  <th>GitHub 點擊</th>
+                  <th>npm 點擊</th>
+                  <th>選 Pro</th>
+                  <th>選 Team</th>
+                  <th>送出 Waitlist</th>
+                  <th>Demo 互動</th>
+                </tr>
+              </thead>
+              <tbody id="funnel-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <!-- RECENT LEADS TABLE -->
+        <article class="admin-panel">
+          <div class="admin-panel-head">
+            <h2 class="admin-panel-title">最新預約名單（Recent 20 Leads）</h2>
+            <span id="leads-count-hint" class="admin-panel-hint">0 筆</span>
+          </div>
+          <div class="admin-table-wrap">
+            <table class="admin-table">
+              <thead>
+                <tr>
+                  <th>時間</th>
+                  <th>Email</th>
+                  <th>方案</th>
+                  <th>AI 工具</th>
+                  <th>來源 (`source`)</th>
+                  <th>痛點備註</th>
+                </tr>
+              </thead>
+              <tbody id="leads-tbody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </div>
+  </main>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

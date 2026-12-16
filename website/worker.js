@@ -282,6 +282,10 @@ export default {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
       if (!headers.has(k)) headers.set(k, v);
     }
+    if (url.pathname === '/admin.html' || url.pathname === '/admin.js') {
+      headers.set('X-Robots-Tag', 'noindex, nofollow');
+      headers.set('Cache-Control', 'no-store');
+    }
     return new Response(assetRes.body, {
       status: assetRes.status,
       statusText: assetRes.statusText,

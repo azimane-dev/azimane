@@ -2114,16 +2114,30 @@ test('website/worker.js handles privacy-first metrics, waitlist anti-spam/attrib
   assert.equal(summary.waitlist.byPlan.team, 1);
   assert.equal(summary.waitlist.bySource.hnshow, 1);
   assert.equal(summary.metricsByDay[new Date().toISOString().slice(0, 10)].waitlist_submit_team, 1);
+
+  // 4. Admin static assets carry noindex + no-store headers
+  const adminPageRes = await websiteWorker.fetch(
+    new Request('https://azimane.dev/admin.html', { method: 'GET' }),
+    env
+  );
+  assert.equal(adminPageRes.status, 200);
+  assert.equal(adminPageRes.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+  assert.equal(adminPageRes.headers.get('Cache-Control'), 'no-store');
 });
 
 test('Website static HTML pages maintain strict offline CSP hygiene and updated legal terms', () => {
-  const pages = ['index.html', 'terms.html', 'privacy.html', 'refund.html'];
+  const pages = ['index.html', 'terms.html', 'privacy.html', 'refund.html', 'admin.html'];
   for (const name of pages) {
     const html = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', name), 'utf8');
     assert.equal(/<script[^>]+src=["']https?:/i.test(html), false, `${name} must not load external scripts`);
     assert.equal(/fonts\.googleapis\.com|fonts\.gstatic\.com/i.test(html), false, `${name} must not load external CDN fonts`);
     assert.equal(/<script>\s*[^<]/i.test(html), false, `${name} must not embed inline scripts`);
   }
+
+  const adminHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'admin.html'), 'utf8');
+  assert.ok(adminHtml.includes('noindex, nofollow'), 'admin.html should include noindex meta tag');
+  const adminJs = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'admin.js'), 'utf8');
+  assert.equal(adminJs.includes('innerHTML'), false, 'admin.js must not use innerHTML');
 
   const termsHtml = fs.readFileSync(path.join(ROOT_DIR, 'website', 'static', 'terms.html'), 'utf8');
   assert.ok(termsHtml.includes('Governing Law'), 'terms.html should include Governing Law section');
