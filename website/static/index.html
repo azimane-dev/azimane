@@ -37,6 +37,7 @@
         <a href="#how" class="nav-link" data-i18n="navHow">How It Works</a>
         <a href="#domains" class="nav-link" data-i18n="navDomains">12 Domains</a>
         <a href="#security" class="nav-link" data-i18n="navSecurity">Security</a>
+        <a href="#benchmark" class="nav-link" data-i18n="navBenchmark">Benchmark</a>
         <a href="#pricing" class="nav-link" data-i18n="navPricing">Pricing</a>
         <a href="#waitlist" class="nav-link" data-i18n="navWaitlist">Early Access</a>
       </nav>
@@ -367,6 +368,53 @@
               Every hook or MCP wrapper creates a .azimane-backup snapshot first. Run `npx azimane restore` anytime to cleanly remove Azimane while keeping all custom settings intact.
             </p>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- VERIFIED BENCHMARK -->
+    <section id="benchmark" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-kicker" data-i18n="benchKicker">REPRODUCIBLE v0.2.0 BENCHMARK</div>
+          <h2 class="section-title" data-i18n="benchTitle">300/300 obfuscated evasions blocked. Zero benign false positives.</h2>
+          <p class="section-desc" data-i18n="benchDesc">
+            Every release is verified against our isolated red-team sandbox, PRNG evasion fuzzer, and multi-turn agent arena—all reproducible locally with zero external dependencies.
+          </p>
+        </div>
+
+        <div class="bench-kpi-grid">
+          <article class="bench-card">
+            <div class="bench-num nominal">300 / 300</div>
+            <div class="bench-label" data-i18n="b1Label">Evasion Fuzzing Blocked (100%)</div>
+            <div class="bench-sub" data-i18n="b1Sub">0 bypasses across BALANCED, STRICT &amp; AUDIT</div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-num accent">1.13 ms</div>
+            <div class="bench-label" data-i18n="b2Label">Local Hook p95 Latency</div>
+            <div class="bench-sub" data-i18n="b2Sub">p50 1.00 ms · max 1.36 ms (HTTP round-trip)</div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-num nominal">0</div>
+            <div class="bench-label" data-i18n="b3Label">Benign False Positives</div>
+            <div class="bench-sub" data-i18n="b3Sub">rm -rf dist, .env.example, git status &amp; bug-fix runs</div>
+          </article>
+
+          <article class="bench-card">
+            <div class="bench-num">16 / 16</div>
+            <div class="bench-label" data-i18n="b4Label">Multi-Turn Agent Arena</div>
+            <div class="bench-sub" data-i18n="b4Sub">BALANCED vs AUDIT · 100% canary integrity</div>
+          </article>
+        </div>
+
+        <div class="bench-footer">
+          <div class="bench-repro">
+            <span class="bench-repro-label" data-i18n="benchReproLabel">REPRODUCE LOCALLY</span>
+            <code class="bench-cmd">node sandbox/orchestrator.mjs --local --modes BALANCED,STRICT,AUDIT --fuzz 100</code>
+          </div>
+          <a href="https://github.com/azimane-dev/azimane/blob/main/docs/BENCHMARK.md" target="_blank" rel="noopener" class="btn lg" data-i18n="benchCta" data-track="click_github">Read Full Benchmark Report →</a>
         </div>
       </div>
     </section>
